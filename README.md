@@ -1,6 +1,6 @@
-# LightBlue SAPI - Hebrew Neural TTS for Windows
+# Phonikud SAPI - Hebrew Neural TTS for Windows
 
-A native Windows SAPI 5 text-to-speech engine for Hebrew, powered by the [Light-BlueTTS](https://github.com/maxmelichov/Light-BlueTTS) neural TTS model.
+A native Windows SAPI 5 text-to-speech engine for Hebrew, powered by the [Phonikud TTS](https://github.com/thewh1teagle/phonikud) neural TTS model.
 
 Registers as a standard Windows voice — works with any SAPI 5 application (Narrator, screen readers, Balabolka, etc.).
 
@@ -12,23 +12,23 @@ Registers as a standard Windows voice — works with any SAPI 5 application (Nar
 - **Intel OpenVINO** — optional, optimized for Intel CPUs, integrated GPUs, and NPUs
 - **GPU (CUDA/TensorRT)** — optional, for faster synthesis on NVIDIA GPUs
 - **Hebrew diacritization** — automatic nikud via [phonikud-rs](https://github.com/shimondoodkin/phonikud-rs)
-- **CLI tool** — `lightblue-tts.exe` for command-line speech synthesis
+- **CLI tool** — `phonikud-tts.exe` for command-line speech synthesis
 
 ## Installation
 
 ### CPU-Only (Simplest)
 
-1. Download and run **LightBlue-TTS-SAPI-Setup.exe** (app installer)
-2. Download and run **LightBlue-TTS-SAPI-Models.exe** (model files)
+1. Download and run **Phonikud-TTS-SAPI-Setup.exe** (app installer)
+2. Download and run **Phonikud-TTS-SAPI-Models.exe** (model files)
 3. Done! The voice appears in Windows speech settings.
 
 ### Intel OpenVINO (Intel CPU/GPU/NPU)
 
 For optimized inference on Intel hardware (no extra drivers needed):
 
-1. Download and run **LightBlue-TTS-SAPI-Setup.exe** (install the app first)
-2. Download and run **LightBlue-TTS-SAPI-Models.exe** (installs into the app folder)
-3. Download and run **LightBlue-TTS-SAPI-ORT-OpenVINO.exe** (overwrites CPU onnxruntime.dll with OpenVINO version — must be installed after the app setup)
+1. Download and run **Phonikud-TTS-SAPI-Setup.exe** (install the app first)
+2. Download and run **Phonikud-TTS-SAPI-Models.exe** (installs into the app folder)
+3. Download and run **Phonikud-TTS-SAPI-ORT-OpenVINO.exe** (overwrites CPU onnxruntime.dll with OpenVINO version — must be installed after the app setup)
 
 ### GPU (TensorRT / CUDA)
 
@@ -36,14 +36,14 @@ For faster synthesis on NVIDIA GPUs:
 
 1. Install the latest **CUDA 12.x** from [CUDA Toolkit Archive](https://developer.nvidia.com/cuda-toolkit-archive)
 2. Install the latest **cuDNN 9.x** from [cuDNN Archive](https://developer.nvidia.com/cudnn-archive)
-3. Download and run **LightBlue-TTS-SAPI-Setup.exe** (install the app first)
-4. Download and run **LightBlue-TTS-SAPI-Models.exe** (installs into the app folder)
-5. Download and run **LightBlue-TTS-SAPI-ORT-GPU.exe** (overwrites CPU onnxruntime.dll with GPU version — must be installed after the app setup)
+3. Download and run **Phonikud-TTS-SAPI-Setup.exe** (install the app first)
+4. Download and run **Phonikud-TTS-SAPI-Models.exe** (installs into the app folder)
+5. Download and run **Phonikud-TTS-SAPI-ORT-GPU.exe** (overwrites CPU onnxruntime.dll with GPU version — must be installed after the app setup)
 6. Select one of the "GPU" voice variants in Windows speech settings.
 
 ## Download Models
 
-You can either download a pre-built models ZIP from the [Releases](https://github.com/shimondoodkin/light-blue-tts-sapi/releases) page, or prepare them from scratch:
+You can either download a pre-built models ZIP from the [Releases](https://github.com/shimondoodkin/phonikud-tts-sapi/releases) page, or prepare them from scratch:
 
 ### Prepare models from scratch
 
@@ -107,8 +107,8 @@ cargo build --release --features cuda
 | **CUDA** | `--features cuda` | CUDA + TensorRT EPs | NVIDIA GPUs (requires CUDA 12.x + cuDNN 9.x installed) |
 
 Build outputs in `target/release/`:
-- `lightblue_sapi.dll` — SAPI 5 COM engine
-- `lightblue-tts.exe` — CLI tool
+- `phonikud_sapi.dll` — SAPI 5 COM engine
+- `phonikud-tts.exe` — CLI tool
 - `onnxruntime.dll` — ONNX Runtime (auto-downloaded by build.rs)
 - OpenVINO variant also outputs: `onnxruntime_providers_openvino.dll`, `openvino.dll`, `openvino_*.dll`, `tbb12.dll`
 - CUDA variant also outputs: `onnxruntime_providers_cuda.dll`, `onnxruntime_providers_tensorrt.dll`, `onnxruntime_providers_shared.dll`
@@ -116,7 +116,7 @@ Build outputs in `target/release/`:
 ### Register the SAPI Voice
 
 ```bash
-regsvr32 target\release\lightblue_sapi.dll
+regsvr32 target\release\phonikud_sapi.dll
 ```
 
 ### Deploy to Program Files (development)
@@ -203,7 +203,7 @@ See [docs/backbone-onnx-surgery.md](docs/backbone-onnx-surgery.md) for details.
 
 ## Credits
 
-- **Light-BlueTTS** model by [Max Melichov](https://github.com/maxmelichov/Light-BlueTTS) (HuggingFace: [notmax123/LightBlue](https://huggingface.co/notmax123/LightBlue))
+- **Phonikud TTS** by [thewh1teagle](https://github.com/thewh1teagle/phonikud) — Hebrew text-to-speech ([paper](https://arxiv.org/abs/2506.12311), [demo](https://huggingface.co/spaces/thewh1teagle/phonikud-tts))
 - **Phonikud** Hebrew diacritization by [thewh1teagle](https://github.com/thewh1teagle/phonikud) (ONNX: [thewh1teagle/phonikud-onnx](https://huggingface.co/thewh1teagle/phonikud-onnx))
 - **ONNX Runtime** by Microsoft
 - SAPI 5 engine implementation by Shimon Doodkin

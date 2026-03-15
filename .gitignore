@@ -18,6 +18,9 @@ ovep-win/
 models/*
 !models/.gitkeep
 
+# Reference repos (cloned for development)
+reference/
+
 # Build artifacts
 onnxruntime.dll
 models_orig/

@@ -12,7 +12,7 @@
 #>
 
 param(
-    [string]$InstallDir = "$env:ProgramFiles\LightBlue TTS SAPI"
+    [string]$InstallDir = "$env:ProgramFiles\Phonikud TTS SAPI"
 )
 
 $ErrorActionPreference = "Stop"

@@ -117,10 +117,10 @@ impl TtsSynthesizer for StubSynthesizer {
         _steps: Option<u32>,
         _use_gpu: bool,
     ) -> Result<SynthesisOutput, BoxErr> {
-        // 0.5 seconds of silence at 44100 Hz
+        // 0.5 seconds of silence at 22050 Hz
         Ok(SynthesisOutput {
-            samples: vec![0.0f32; 22050],
-            sample_rate: 44100,
+            samples: vec![0.0f32; 11025],
+            sample_rate: 22050,
             metadata: SynthesisMetadata {
                 original_text: text.to_string(),
                 normalized_text: text.to_string(),
@@ -143,10 +143,6 @@ impl TtsSynthesizer for StubSynthesizer {
 #[windows_core::implement(ISpTTSEngine, ISpObjectWithToken)]
 pub struct TtsEngine {
     synthesizer: Arc<dyn TtsSynthesizer>,
-    /// Full path to the style JSON for this voice instance (set from token registry).
-    style_json_path: Mutex<Option<String>>,
-    /// Diffusion steps for this voice (read from registry).
-    steps: Mutex<Option<u32>>,
     /// Whether to use GPU for this voice (read from registry).
     use_gpu: Mutex<bool>,
     /// COM token pointer from SetObjectToken; kept with AddRef/Release semantics.
@@ -158,8 +154,6 @@ impl TtsEngine {
     pub fn new(synthesizer: Arc<dyn TtsSynthesizer>) -> Self {
         Self {
             synthesizer,
-            style_json_path: Mutex::new(None),
-            steps: Mutex::new(None),
             use_gpu: Mutex::new(false),
             object_token: Mutex::new(std::ptr::null_mut()),
         }
@@ -254,14 +248,6 @@ impl TtsEngine_Impl {
             log::info!("SetObjectToken: detected token '{token_name}'");
             let settings = read_token_settings(&token_name);
 
-            if let Some(ref path) = settings.style_path {
-                log::info!("  StyleFile: {path}");
-                *self.style_json_path.lock().unwrap() = Some(path.clone());
-            }
-            if let Some(steps) = settings.steps {
-                log::info!("  Steps: {steps}");
-                *self.steps.lock().unwrap() = Some(steps);
-            }
             log::info!("  Device: {}", if settings.use_gpu { "GPU" } else { "CPU" });
             *self.use_gpu.lock().unwrap() = settings.use_gpu;
         }
@@ -298,7 +284,7 @@ impl TtsEngine_Impl {
 // ---------------------------------------------------------------------------
 
 /// Output audio parameters.
-const SAMPLE_RATE: u32 = 44100;
+const SAMPLE_RATE: u32 = 22050;
 const BITS_PER_SAMPLE: u16 = 16;
 const NUM_CHANNELS: u16 = 1;
 const BLOCK_ALIGN: u16 = NUM_CHANNELS * (BITS_PER_SAMPLE / 8);
@@ -316,8 +302,8 @@ const SPDFID_WAVE_FORMAT_EX: GUID = GUID::from_values(
 const WAVE_FORMAT_PCM: u16 = 1;
 
 /// Size of each PCM chunk written to the output site (in bytes).
-/// ~100 ms of audio at 44100 Hz mono 16-bit = 8820 bytes.
-const CHUNK_BYTES: usize = 8820;
+/// ~100 ms of audio at 22050 Hz mono 16-bit = 4410 bytes.
+const CHUNK_BYTES: usize = 4410;
 
 /// WAVEFORMATEX structure laid out exactly as the C struct.
 #[repr(C, packed)]
@@ -427,8 +413,6 @@ impl TtsEngine_Impl {
         };
         log::info!("TtsEngine::Speak text=\"{}\" src_offset={}", text, text_src_offset);
 
-        let style_path = self.style_json_path.lock().unwrap().clone();
-        let steps = *self.steps.lock().unwrap();
         let use_gpu = *self.use_gpu.lock().unwrap();
         let wants_word_boundary = site_wants_word_boundary(site);
         let synth_start = std::time::Instant::now();
@@ -439,8 +423,8 @@ impl TtsEngine_Impl {
         let mut aborted = false;
         let metadata = match self.synthesizer.synthesize_sentences(
             &text,
-            style_path.as_deref(),
-            steps,
+            None,
+            None,
             use_gpu,
             &mut |original_text, words, samples| {
                 // Emit word boundary events for this sentence
@@ -518,9 +502,9 @@ impl TtsEngine_Impl {
         }
         log::debug!("  allocated at {ptr:?}");
 
-        // Always report our actual output format (44100 Hz 16-bit mono).
+        // Always report our actual output format (22050 Hz 16-bit mono).
         // Do NOT echo the target format — SAPI may suggest a different rate
-        // (e.g. 22050 for file streams) which causes pitch/speed mismatch.
+        // which causes pitch/speed mismatch.
         let wfx = WaveFormatEx {
             w_format_tag: WAVE_FORMAT_PCM,
             n_channels: NUM_CHANNELS,
@@ -726,13 +710,13 @@ unsafe fn collect_text(mut frag: *const SPVTEXTFRAG) -> Option<(String, u32)> {
 }
 
 // ---------------------------------------------------------------------------
-// Helper: read StyleFile from a SAPI voice token
+// Helper: read settings from a SAPI voice token
 // ---------------------------------------------------------------------------
 
 /// Extract the token name from a COM ISpObjectToken pointer by calling GetId.
 ///
 /// ISpObjectToken::GetId returns a wide string like:
-///   `HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Speech\Voices\Tokens\LightBlueHebrewMale_8CPU`
+///   `HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Speech\Voices\Tokens\PhonikudHebrewMale_8CPU`
 ///
 /// We extract the last path component as the token name.
 unsafe fn get_token_name_from_com(ptoken: *mut core::ffi::c_void) -> Option<String> {
@@ -763,14 +747,12 @@ unsafe fn get_token_name_from_com(ptoken: *mut core::ffi::c_void) -> Option<Stri
 
     log::debug!("Token ID: {id_str}");
 
-    // Extract last component: "...\Tokens\LightBlueHebrewMale_8CPU" -> "LightBlueHebrewMale_8CPU"
+    // Extract last component: "...\Tokens\PhonikudHebrewMale_8CPU" -> "PhonikudHebrewMale_8CPU"
     id_str.rsplit('\\').next().map(|s| s.to_string())
 }
 
 /// Voice settings read from the SAPI token registry.
 struct VoiceTokenSettings {
-    style_path: Option<String>,
-    steps: Option<u32>,
     use_gpu: bool,
 }
 
@@ -799,15 +781,13 @@ unsafe fn reg_read_sz(hkey: windows::Win32::System::Registry::HKEY, name: &str) 
     if val.is_empty() { None } else { Some(val) }
 }
 
-/// Read StyleFile, Steps, and Device from the SAPI voice token registry.
+/// Read Device from the SAPI voice token registry.
 unsafe fn read_token_settings(token_name: &str) -> VoiceTokenSettings {
     use windows::Win32::System::Registry::{
         RegOpenKeyExW, RegCloseKey, HKEY, HKEY_LOCAL_MACHINE, KEY_READ,
     };
 
     let mut settings = VoiceTokenSettings {
-        style_path: None,
-        steps: None,
         use_gpu: false,
     };
 
@@ -830,39 +810,13 @@ unsafe fn read_token_settings(token_name: &str) -> VoiceTokenSettings {
             continue;
         }
 
-        // StyleFile
-        if settings.style_path.is_none() {
-            if let Some(style_file) = reg_read_sz(hkey, "StyleFile") {
-                if let Some(dll_dir) = crate::get_dll_dir() {
-                    let models_dir = std::path::PathBuf::from(&dll_dir).join("models");
-                    let full_path = models_dir.join(&style_file);
-                    if full_path.exists() {
-                        settings.style_path = Some(full_path.to_string_lossy().into_owned());
-                    } else {
-                        log::warn!("Style file not found: {}", full_path.display());
-                    }
-                }
-            }
-        }
-
-        // Steps
-        if settings.steps.is_none() {
-            if let Some(steps_str) = reg_read_sz(hkey, "Steps") {
-                settings.steps = steps_str.parse::<u32>().ok();
-            }
-        }
-
         // Device
         if let Some(device) = reg_read_sz(hkey, "Device") {
             settings.use_gpu = device.eq_ignore_ascii_case("GPU");
         }
 
         let _ = RegCloseKey(hkey);
-
-        // If we found settings, no need to check OneCore
-        if settings.style_path.is_some() {
-            break;
-        }
+        break;
     }
 
     settings

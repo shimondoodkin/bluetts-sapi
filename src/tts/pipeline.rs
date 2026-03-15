@@ -1,16 +1,15 @@
-//! Main TTS inference pipeline — port of `hebrew_inference_helper.py`.
+//! Main TTS inference pipeline — Piper VITS model.
 
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Once;
 
+use ndarray::{Array1, Array2};
 use ort::session::builder::GraphOptimizationLevel;
 use ort::session::Session;
-use ort::value::Tensor;
+use ort::value::Value;
 
-use super::config::{TTSConfig, LATENT_DIM, CHUNK_COMPRESS_FACTOR, NORMALIZER_SCALE, SAMPLE_RATE, HOP_LENGTH};
-use super::npz::load_npz;
-use super::style::StyleJson;
+use super::config::TTSConfig;
 
 type BoxErr = Box<dyn std::error::Error + Send + Sync>;
 
@@ -303,7 +302,7 @@ fn init_ort_with_dir(dll_dir: Option<&Path>) -> Result<(), BoxErr> {
 
         match init_result {
             Ok(Ok(builder)) => {
-                let _ = builder.with_name("lightblue").commit();
+                let _ = builder.with_name("phonikud").commit();
                 let available = query_ort_available_providers();
                 log::info!("ORT available providers: {:?}", available);
             }
@@ -331,721 +330,6 @@ fn init_ort_with_dir(dll_dir: Option<&Path>) -> Result<(), BoxErr> {
         }
     }
     Ok(())
-}
-
-// ---------------------------------------------------------------------------
-// Phoneme vocabulary
-// ---------------------------------------------------------------------------
-
-/// Build the CHAR_TO_ID map.
-///
-/// vocab_phonemes sorted by Unicode codepoint, then CHAR_TO_ID = {c: i+1}.
-/// Unknown chars map to 0.
-fn build_char_to_id() -> HashMap<char, i64> {
-    // The 36 vocab phonemes sorted by Unicode codepoint:
-    let sorted: &[char] = &[
-        ' ', '!', '"', '\'', ',', '-', '.', ':', '?',
-        'a', 'b', 'd', 'e', 'f', 'h', 'i', 'j', 'k',
-        'l', 'm', 'n', 'o', 'p', 's', 't', 'u', 'v',
-        'w', 'z',
-        '\u{0261}', // ɡ
-        '\u{0281}', // ʁ
-        '\u{0283}', // ʃ
-        '\u{0292}', // ʒ
-        '\u{0294}', // ʔ
-        '\u{02C8}', // ˈ
-        '\u{03C7}', // χ
-    ];
-    let mut map = HashMap::new();
-    for (i, &c) in sorted.iter().enumerate() {
-        map.insert(c, (i + 1) as i64);
-    }
-    map
-}
-
-/// Normalize text before phoneme-to-ID conversion.
-fn normalize_text(text: &str) -> String {
-    text.replace('g', "\u{0261}") // g -> ɡ
-        .replace('r', "\u{0281}") // r -> ʁ
-}
-
-/// Convert an IPA phoneme string to a vector of integer IDs.
-fn text_to_indices(text: &str, char_to_id: &HashMap<char, i64>) -> Vec<i64> {
-    let norm = normalize_text(text);
-    norm.chars()
-        .map(|c| *char_to_id.get(&c).unwrap_or(&0))
-        .collect()
-}
-
-// ---------------------------------------------------------------------------
-// Text chunking
-// ---------------------------------------------------------------------------
-
-/// Split text at sentence boundaries, ensuring each chunk is at most
-/// `max_len` **characters** (not bytes).
-fn chunk_text(text: &str, max_len: usize) -> Vec<String> {
-    if text.chars().count() <= max_len {
-        return vec![text.to_string()];
-    }
-
-    let sentence_ends: &[char] = &['.', '!', '?'];
-    let mut chunks = Vec::new();
-    let mut remaining = text;
-
-    while !remaining.is_empty() {
-        let char_count = remaining.chars().count();
-        if char_count <= max_len {
-            chunks.push(remaining.to_string());
-            break;
-        }
-
-        // Find the byte offset of the max_len-th character
-        let byte_limit = remaining
-            .char_indices()
-            .nth(max_len)
-            .map(|(idx, _)| idx)
-            .unwrap_or(remaining.len());
-
-        let search_region = &remaining[..byte_limit];
-
-        // Try to find a sentence boundary within the region
-        let split_pos = search_region
-            .rfind(sentence_ends)
-            .map(|p| p + remaining[p..].chars().next().unwrap().len_utf8())
-            .unwrap_or_else(|| {
-                // Fall back to space
-                search_region
-                    .rfind(' ')
-                    .map(|p| p + 1)
-                    .unwrap_or(byte_limit)
-            });
-
-        let (chunk, rest) = remaining.split_at(split_pos);
-        chunks.push(chunk.trim().to_string());
-        remaining = rest.trim_start();
-    }
-
-    chunks.retain(|c| !c.is_empty());
-    chunks
-}
-
-// ---------------------------------------------------------------------------
-// ndarray tensor helpers
-// ---------------------------------------------------------------------------
-
-/// Create an ort Tensor from flat data + shape.
-fn make_f32_tensor(data: &[f32], shape: &[usize]) -> Result<Tensor<f32>, BoxErr> {
-    Ok(Tensor::from_array((shape.to_vec(), data.to_vec()))?)
-}
-
-fn make_i64_tensor(data: &[i64], shape: &[usize]) -> Result<Tensor<i64>, BoxErr> {
-    Ok(Tensor::from_array((shape.to_vec(), data.to_vec()))?)
-}
-
-// ---------------------------------------------------------------------------
-// HebrewTTS
-// ---------------------------------------------------------------------------
-
-/// The main TTS engine.
-pub struct HebrewTTS {
-    // ONNX sessions
-    text_encoder: Session,
-    backbone: Session,
-    vocoder: Session,
-    length_pred_style: Session,
-
-    // Stats for normalization — stored as flat [CC] vectors
-    stat_mean: Vec<f32>,
-    stat_std: Vec<f32>,
-
-    // Unconditional embeddings for CFG
-    u_text: Vec<f32>,
-    u_text_shape: Vec<usize>,
-    u_ref: Vec<f32>,
-    u_ref_shape: Vec<usize>,
-    u_keys: Vec<f32>,
-    u_keys_shape: Vec<usize>,
-    cond_keys: Vec<f32>,
-    cond_keys_shape: Vec<usize>,
-
-    // Default style (optional)
-    default_style: Option<StyleJson>,
-
-    // Model config
-    latent_dim: usize,
-    chunk_compress_factor: usize,
-    normalizer_scale: f32,
-    sample_rate: u32,
-    hop_length: usize,
-
-    // Runtime config
-    cfg_scale: f32,
-    steps: u32,
-    text_chunk_len: usize,
-    silence_sec: f32,
-    fade_duration: f32,
-
-    // Vocab
-    char_to_id: HashMap<char, i64>,
-}
-
-impl HebrewTTS {
-    /// Create a new TTS engine from the given configuration.
-    pub fn new(config: TTSConfig) -> Result<Self, BoxErr> {
-        // Derive the DLL directory (parent of models → install dir)
-        let dll_dir = config.onnx_dir.parent();
-        init_ort_with_dir(dll_dir)?;
-
-        // Model constants
-        let latent_dim = LATENT_DIM;
-        let chunk_compress_factor = CHUNK_COMPRESS_FACTOR;
-        let normalizer_scale = NORMALIZER_SCALE;
-        let sample_rate = SAMPLE_RATE;
-        let hop_length = HOP_LENGTH;
-
-        let threads = config.threads;
-        let onnx_dir = &config.onnx_dir;
-
-        // Load ONNX sessions in parallel
-        let t_all = std::time::Instant::now();
-        let onnx_dir_owned = onnx_dir.to_path_buf();
-        let (text_encoder, backbone, vocoder, length_pred_style) = {
-            let dir = onnx_dir_owned.clone();
-            let t = threads;
-            std::thread::scope(|s| {
-                let h1 = s.spawn(move || {
-                    let t0 = std::time::Instant::now();
-                    let r = load_session_cpu(&dir.join("text_encoder.onnx"), t);
-                    log::info!("  text_encoder loaded in {:?}", t0.elapsed());
-                    r
-                });
-                let dir = onnx_dir_owned.clone();
-                let h2 = s.spawn(move || {
-                    let t0 = std::time::Instant::now();
-                    let r = load_session(&dir.join("backbone_keys.onnx"), t);
-                    log::info!("  backbone loaded in {:?}", t0.elapsed());
-                    r
-                });
-                let dir = onnx_dir_owned.clone();
-                let h3 = s.spawn(move || {
-                    let t0 = std::time::Instant::now();
-                    let r = load_session(&dir.join("vocoder.onnx"), t);
-                    log::info!("  vocoder loaded in {:?}", t0.elapsed());
-                    r
-                });
-                let dir = onnx_dir_owned.clone();
-                let h4 = s.spawn(move || {
-                    let t0 = std::time::Instant::now();
-                    let r = load_session_cpu(&dir.join("length_pred_style.onnx"), t);
-                    log::info!("  length_pred_style loaded in {:?}", t0.elapsed());
-                    r
-                });
-                let join_result = |r: std::thread::Result<Result<Session, BoxErr>>| -> Result<Session, BoxErr> {
-                    match r {
-                        Ok(inner) => inner,
-                        Err(panic) => {
-                            let msg = if let Some(s) = panic.downcast_ref::<String>() {
-                                format!("ONNX session loading panicked: {s}")
-                            } else if let Some(s) = panic.downcast_ref::<&str>() {
-                                format!("ONNX session loading panicked: {s}")
-                            } else {
-                                "ONNX session loading panicked".to_string()
-                            };
-                            log::error!("{msg}");
-                            Err(msg.into())
-                        }
-                    }
-                };
-                (
-                    join_result(h1.join()),
-                    join_result(h2.join()),
-                    join_result(h3.join()),
-                    join_result(h4.join()),
-                )
-            })
-        };
-        let text_encoder = text_encoder?;
-        let backbone = backbone?;
-        let vocoder = vocoder?;
-        let length_pred_style = length_pred_style?;
-        log::info!("All ONNX sessions loaded in {:?}", t_all.elapsed());
-
-        // Load stats
-        let stats = load_npz(&onnx_dir.join("stats.npz"))?;
-        let stat_mean_arr = stats.get("mean").ok_or("stats.npz missing 'mean'")?;
-        let stat_std_arr = stats.get("std").ok_or("stats.npz missing 'std'")?;
-        // Override normalizer_scale from stats.npz if present (matches Python behavior)
-        let normalizer_scale = if let Some(ns_arr) = stats.get("normalizer_scale") {
-            let ns = ns_arr.data[0];
-            log::info!("Using normalizer_scale={ns} from stats.npz");
-            ns
-        } else {
-            normalizer_scale
-        };
-
-        // Load unconditional embeddings
-        let uncond = load_npz(&onnx_dir.join("uncond.npz"))?;
-        let u_text_arr = uncond.get("u_text").ok_or("uncond.npz missing 'u_text'")?;
-        let u_ref_arr = uncond.get("u_ref").ok_or("uncond.npz missing 'u_ref'")?;
-        let u_keys_arr = uncond.get("u_keys").ok_or("uncond.npz missing 'u_keys'")?;
-        let cond_keys_arr = uncond
-            .get("cond_keys")
-            .ok_or("uncond.npz missing 'cond_keys'")?;
-
-        // Load default style
-        let default_style = match &config.default_style_json {
-            Some(p) => Some(StyleJson::load(p)?),
-            None => None,
-        };
-
-        Ok(Self {
-            text_encoder,
-            backbone,
-            vocoder,
-            length_pred_style,
-            stat_mean: stat_mean_arr.data.clone(),
-            stat_std: stat_std_arr.data.clone(),
-            u_text: u_text_arr.data.clone(),
-            u_text_shape: u_text_arr.shape.clone(),
-            u_ref: u_ref_arr.data.clone(),
-            u_ref_shape: u_ref_arr.shape.clone(),
-            u_keys: u_keys_arr.data.clone(),
-            u_keys_shape: u_keys_arr.shape.clone(),
-            cond_keys: cond_keys_arr.data.clone(),
-            cond_keys_shape: cond_keys_arr.shape.clone(),
-            default_style,
-            latent_dim,
-            chunk_compress_factor,
-            normalizer_scale,
-            sample_rate,
-            hop_length,
-            cfg_scale: config.cfg_scale,
-            steps: config.steps,
-            text_chunk_len: config.text_chunk_len,
-            silence_sec: config.silence_sec,
-            fade_duration: config.fade_duration,
-            char_to_id: build_char_to_id(),
-        })
-    }
-
-    /// Get the audio sample rate.
-    pub fn sample_rate(&self) -> u32 {
-        self.sample_rate
-    }
-
-    /// Run full inference: text -> f32 PCM audio.
-    ///
-    /// `steps_override` — if `Some(n)`, use `n` diffusion steps instead of the
-    /// config default.
-    pub fn infer(&mut self, text: &str, style_json_path: Option<&str>, steps_override: Option<u32>) -> Result<Vec<f32>, BoxErr> {
-        let style = match style_json_path {
-            Some(p) => StyleJson::load(Path::new(p))?,
-            None => self
-                .default_style
-                .clone()
-                .ok_or("No style provided and no default style loaded")?,
-        };
-
-        let effective_steps = steps_override.unwrap_or(self.steps);
-
-        let chunks = chunk_text(text, self.text_chunk_len);
-        let silence_samples = (self.silence_sec * self.sample_rate as f32) as usize;
-        let silence = vec![0.0f32; silence_samples];
-
-        let mut all_audio = Vec::new();
-
-        for (i, chunk) in chunks.iter().enumerate() {
-            let audio = self.infer_chunk(chunk, &style, effective_steps)?;
-            all_audio.extend_from_slice(&audio);
-            if i + 1 < chunks.len() {
-                all_audio.extend_from_slice(&silence);
-            }
-        }
-
-        // Apply fade in/out
-        apply_fade(&mut all_audio, self.fade_duration, self.sample_rate);
-
-        Ok(all_audio)
-    }
-
-    /// Stream inference: returns audio chunks via a callback.
-    /// Each chunk is a `Vec<f32>` of PCM samples.
-    ///
-    /// `do_fade_in` / `do_fade_out` control whether the overall first/last
-    /// audio chunks get a fade applied.  When the caller is streaming multiple
-    /// independent IPA segments (e.g. sentences) it should set these so that
-    /// only the very first segment fades in and the very last fades out.
-    pub fn infer_stream(
-        &mut self,
-        text: &str,
-        style_json_path: Option<&str>,
-        steps_override: Option<u32>,
-        do_fade_in: bool,
-        do_fade_out: bool,
-        mut callback: impl FnMut(Vec<f32>) -> Result<(), BoxErr>,
-    ) -> Result<(), BoxErr> {
-        let style = match style_json_path {
-            Some(p) => StyleJson::load(Path::new(p))?,
-            None => self
-                .default_style
-                .clone()
-                .ok_or("No style provided and no default style loaded")?,
-        };
-        let effective_steps = steps_override.unwrap_or(self.steps);
-
-        let chunks = chunk_text(text, self.text_chunk_len);
-        let silence_samples = (self.silence_sec * self.sample_rate as f32) as usize;
-        let silence = vec![0.0f32; silence_samples];
-
-        for (i, chunk) in chunks.iter().enumerate() {
-            let mut audio = self.infer_chunk(chunk, &style, effective_steps)?;
-
-            if do_fade_in && i == 0 {
-                apply_fade_in(&mut audio, self.fade_duration, self.sample_rate);
-            }
-            if do_fade_out && i + 1 == chunks.len() {
-                apply_fade_out(&mut audio, self.fade_duration, self.sample_rate);
-            }
-
-            callback(audio)?;
-            if i + 1 < chunks.len() {
-                callback(silence.clone())?;
-            }
-        }
-
-        Ok(())
-    }
-
-    // -----------------------------------------------------------------------
-    // Internal: single-chunk inference
-    // -----------------------------------------------------------------------
-
-    fn infer_chunk(&mut self, text: &str, style: &StyleJson, steps: u32) -> Result<Vec<f32>, BoxErr> {
-        let chunk_start = std::time::Instant::now();
-
-        // 1. Text to IDs
-        let text_ids = text_to_indices(text, &self.char_to_id);
-        let t_text = text_ids.len();
-
-        // 2. Extract style tensors
-        let style_ttl = &style.style_ttl;
-        let style_keys_st = &style.style_keys;
-        let style_dp = &style.style_dp;
-
-        // 3. Predict duration
-        let t0 = std::time::Instant::now();
-        let duration = self.predict_duration(&text_ids, t_text, &style_dp.data, &style_dp.dims)?;
-        log::info!("  length_pred: {:?} (predicted duration={duration:.1})", t0.elapsed());
-
-        // Clamp duration (ceil + 3 extra frames so speech finishes before end trim)
-        let max_dur = (t_text * 3 + 20).min(600).min(800);
-        let duration_clamped = (duration.ceil() as usize + 3).max(10).min(max_dur);
-        let t_lat = duration_clamped;
-
-        // 4. Encode text
-        let t0 = std::time::Instant::now();
-        let text_emb = self.encode_text(
-            &text_ids,
-            t_text,
-            &style_ttl.data,
-            &style_ttl.dims,
-        )?;
-        log::info!("  text_encoder: {:?}", t0.elapsed());
-
-        // 5. Flow matching diffusion loop
-        let cc = self.latent_dim * self.chunk_compress_factor;
-        let t0 = std::time::Instant::now();
-        let z_pred = self.flow_matching(
-            &text_emb,
-            t_text,
-            t_lat,
-            cc,
-            &style_ttl.data,
-            &style_ttl.dims,
-            steps,
-        )?;
-        let passes_per_step = if (self.cfg_scale - 1.0).abs() > 1e-6 { 2 } else { 1 };
-        log::info!("  flow_matching ({} steps x {} backbone): {:?}", steps, passes_per_step, t0.elapsed());
-
-        // 6. Denormalize
-        let z_pred_unnorm = self.denormalize(&z_pred, cc, t_lat);
-
-        // 7. Reshape for vocoder
-        let z_dec_in = self.reshape_for_vocoder(&z_pred_unnorm, t_lat);
-
-        // 8. Run vocoder
-        let t_dec = t_lat * self.chunk_compress_factor;
-        let t0 = std::time::Instant::now();
-        let wav = self.run_vocoder(&z_dec_in, t_dec)?;
-        log::info!("  vocoder: {:?}", t0.elapsed());
-        log::info!("  infer_chunk total: {:?} (t_text={}, t_lat={})", chunk_start.elapsed(), t_text, t_lat);
-
-        // 9. Trim: remove hop_length*ccf from each end (vocoder boundary artifacts).
-        let trim = self.hop_length * self.chunk_compress_factor;
-        let start = trim.min(wav.len());
-        let end = wav.len().saturating_sub(trim);
-        if start >= end {
-            return Ok(Vec::new());
-        }
-
-        Ok(wav[start..end].to_vec())
-    }
-
-    /// `z_ref_norm = ((z_ref - mean) / std) * normalizer_scale`
-    #[allow(dead_code)]
-    fn normalize_z_ref(&self, z_ref: &[f32]) -> Vec<f32> {
-        let cc = self.stat_mean.len();
-        let t_ref = z_ref.len() / cc;
-        let mut out = vec![0.0f32; z_ref.len()];
-        for c in 0..cc {
-            let mean = self.stat_mean[c];
-            let std_val = self.stat_std[c];
-            for t in 0..t_ref {
-                let idx = c * t_ref + t;
-                out[idx] = ((z_ref[idx] - mean) / std_val) * self.normalizer_scale;
-            }
-        }
-        out
-    }
-
-    /// `z_pred_unnorm = (z_pred / normalizer_scale) * std + mean`
-    fn denormalize(&self, z_pred: &[f32], cc: usize, t_lat: usize) -> Vec<f32> {
-        let mut out = vec![0.0f32; z_pred.len()];
-        for c in 0..cc {
-            let mean = self.stat_mean[c];
-            let std_val = self.stat_std[c];
-            for t in 0..t_lat {
-                let idx = c * t_lat + t;
-                out[idx] = (z_pred[idx] / self.normalizer_scale) * std_val + mean;
-            }
-        }
-        out
-    }
-
-    /// Reshape `[1, CC, T_lat]` -> `[1, latent_dim, T_lat * chunk_compress_factor]`
-    /// via intermediate `[1, latent_dim, chunk_compress_factor, T_lat]`
-    /// transposed to `[1, latent_dim, T_lat, chunk_compress_factor]`.
-    fn reshape_for_vocoder(&self, data: &[f32], t_lat: usize) -> Vec<f32> {
-        let ld = self.latent_dim;
-        let ccf = self.chunk_compress_factor;
-        let t_out = t_lat * ccf;
-        let mut out = vec![0.0f32; ld * t_out];
-
-        // data layout: [ld*ccf, T_lat] row-major.
-        // Interpret as [ld, ccf, T_lat], then transpose last two dims -> [ld, T_lat, ccf],
-        // then flatten -> [ld, T_lat*ccf].
-        for d in 0..ld {
-            for cf in 0..ccf {
-                for t in 0..t_lat {
-                    let src_idx = (d * ccf + cf) * t_lat + t;
-                    let dst_idx = d * t_out + t * ccf + cf;
-                    out[dst_idx] = data[src_idx];
-                }
-            }
-        }
-        out
-    }
-
-    fn predict_duration(
-        &mut self,
-        text_ids: &[i64],
-        t_text: usize,
-        style_dp_data: &[f32],
-        style_dp_dims: &[usize],
-    ) -> Result<f32, BoxErr> {
-        let text_ids_tensor = make_i64_tensor(text_ids, &[1, t_text])?;
-        let text_mask_data = vec![1.0f32; t_text];
-        let text_mask_tensor = make_f32_tensor(&text_mask_data, &[1, 1, t_text])?;
-        let style_dp_tensor = make_f32_tensor(style_dp_data, style_dp_dims)?;
-
-        let outputs = self.length_pred_style.run(ort::inputs![
-            "text_ids" => text_ids_tensor,
-            "style_dp" => style_dp_tensor,
-            "text_mask" => text_mask_tensor
-        ])?;
-
-        let output_val = &outputs["duration"];
-        let (_shape, data) = output_val.try_extract_tensor::<f32>()?;
-        let duration = data[0];
-        Ok(duration)
-    }
-
-    fn encode_text(
-        &mut self,
-        text_ids: &[i64],
-        t_text: usize,
-        style_ttl_data: &[f32],
-        style_ttl_dims: &[usize],
-    ) -> Result<Vec<f32>, BoxErr> {
-        let text_ids_tensor = make_i64_tensor(text_ids, &[1, t_text])?;
-        let text_mask_data = vec![1.0f32; t_text];
-        let text_mask_tensor = make_f32_tensor(&text_mask_data, &[1, 1, t_text])?;
-        let style_ttl_tensor = make_f32_tensor(style_ttl_data, style_ttl_dims)?;
-
-        let outputs = self.text_encoder.run(ort::inputs![
-            "text_ids" => text_ids_tensor,
-            "text_mask" => text_mask_tensor,
-            "style_ttl" => style_ttl_tensor
-        ])?;
-
-        let (_shape, data) = outputs["text_emb"].try_extract_tensor::<f32>()?;
-        Ok(data.to_vec())
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn flow_matching(
-        &mut self,
-        text_emb: &[f32],
-        t_text: usize,
-        t_lat: usize,
-        cc: usize,
-        style_ref_data: &[f32],
-        style_ref_dims: &[usize],
-        steps: u32,
-    ) -> Result<Vec<f32>, BoxErr> {
-        let cfg_scale = self.cfg_scale;
-
-        // Initialize noisy latent with seeded random Gaussian noise (seed=42)
-        let mut x = randn_seeded(cc * t_lat, 42);
-
-        let text_mask_data = vec![1.0f32; t_text];
-        let latent_mask_data = vec![1.0f32; t_lat];
-
-        // Unconditional text dimension
-        let u_t_text = *self.u_text_shape.last().unwrap_or(&t_text);
-        let u_text_mask_data = vec![1.0f32; u_t_text];
-
-        // Clone data to avoid borrow conflicts with &mut self
-        let u_text = self.u_text.clone();
-        let u_ref = self.u_ref.clone();
-        let u_ref_shape = self.u_ref_shape.clone();
-        let u_keys = self.u_keys.clone();
-        let u_keys_shape = self.u_keys_shape.clone();
-        // Conditional pass uses cond_keys from uncond.npz (NOT style_keys from style JSON)
-        let cond_keys = self.cond_keys.clone();
-        let cond_keys_shape = self.cond_keys_shape.clone();
-
-        let use_cfg = (cfg_scale - 1.0).abs() > 1e-6;
-
-        for i in 0..steps {
-            let t_val = vec![i as f32];
-            let total_t = vec![steps as f32];
-
-            // --- Conditional pass ---
-            let den_cond = self.run_backbone(
-                &x,
-                cc,
-                t_lat,
-                text_emb,
-                t_text,
-                style_ref_data,
-                style_ref_dims,
-                &latent_mask_data,
-                &text_mask_data,
-                &t_val,
-                &total_t,
-                &cond_keys,
-                &cond_keys_shape,
-            )?;
-
-            if use_cfg {
-                // --- Unconditional pass (only needed for classifier-free guidance) ---
-                let den_uncond = self.run_backbone(
-                    &x,
-                    cc,
-                    t_lat,
-                    &u_text,
-                    u_t_text,
-                    &u_ref,
-                    &u_ref_shape,
-                    &latent_mask_data,
-                    &u_text_mask_data,
-                    &t_val,
-                    &total_t,
-                    &u_keys,
-                    &u_keys_shape,
-                )?;
-
-                // x = den_uncond + cfg_scale * (den_cond - den_uncond)
-                for j in 0..x.len() {
-                    x[j] = den_uncond[j] + cfg_scale * (den_cond[j] - den_uncond[j]);
-                }
-            } else {
-                // cfg_scale == 1.0: skip unconditional pass entirely
-                x = den_cond;
-            }
-        }
-
-        Ok(x)
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn run_backbone(
-        &mut self,
-        noisy_latent: &[f32],
-        cc: usize,
-        t_lat: usize,
-        text_emb: &[f32],
-        t_text: usize,
-        style_ref: &[f32],
-        style_ref_dims: &[usize],
-        latent_mask: &[f32],
-        text_mask: &[f32],
-        current_step: &[f32],
-        total_step: &[f32],
-        style_keys: &[f32],
-        style_keys_dims: &[usize],
-    ) -> Result<Vec<f32>, BoxErr> {
-        // text_emb is [1, D, T_text]; compute D from data length
-        let d_text = text_emb.len() / t_text;
-
-        let noisy_tensor = make_f32_tensor(noisy_latent, &[1, cc, t_lat])?;
-        let text_emb_tensor = make_f32_tensor(text_emb, &[1, d_text, t_text])?;
-        let style_ref_tensor = make_f32_tensor(style_ref, style_ref_dims)?;
-        let latent_mask_tensor = make_f32_tensor(latent_mask, &[1, 1, t_lat])?;
-        let text_mask_tensor = make_f32_tensor(text_mask, &[1, 1, t_text])?;
-        let step_tensor = make_f32_tensor(current_step, &[1])?;
-        let total_tensor = make_f32_tensor(total_step, &[1])?;
-        let style_keys_tensor = make_f32_tensor(style_keys, style_keys_dims)?;
-
-        let outputs = self.backbone.run(ort::inputs![
-            "noisy_latent" => noisy_tensor,
-            "text_emb" => text_emb_tensor,
-            "style_ttl" => style_ref_tensor,
-            "style_keys" => style_keys_tensor,
-            "latent_mask" => latent_mask_tensor,
-            "text_mask" => text_mask_tensor,
-            "current_step" => step_tensor,
-            "total_step" => total_tensor
-        ])?;
-
-        let (_shape, data) = outputs["denoised_latent"].try_extract_tensor::<f32>()?;
-        Ok(data.to_vec())
-    }
-
-    fn run_vocoder(&mut self, latent: &[f32], t_dec: usize) -> Result<Vec<f32>, BoxErr> {
-        let ld = self.latent_dim;
-        let latent_tensor = make_f32_tensor(latent, &[1, ld, t_dec])?;
-
-        let outputs = self.vocoder.run(ort::inputs![
-            "latent" => latent_tensor
-        ])?;
-
-        let (_shape, data) = outputs["waveform"].try_extract_tensor::<f32>()?;
-        Ok(data.to_vec())
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-fn load_session(path: &Path, threads: usize) -> Result<Session, BoxErr> {
-    load_session_with_device(path, threads, "auto")
-}
-
-fn load_session_cpu(path: &Path, threads: usize) -> Result<Session, BoxErr> {
-    load_session_with_device(path, threads, "cpu")
 }
 
 /// Query the ORT runtime for which execution providers are actually available
@@ -1121,7 +405,7 @@ fn detect_available_providers() -> Vec<&'static str> {
     }
     // DirectML is built into the WinML onnxruntime.dll, no separate DLL needed
     // but it's unreliable on low-end GPUs, so only add if explicitly requested
-    if std::env::var("LIGHTBLUE_USE_DIRECTML").is_ok() {
+    if std::env::var("PHONIKUD_USE_DIRECTML").is_ok() {
         providers.push("DirectML");
     }
 
@@ -1159,7 +443,7 @@ fn make_session_builder(threads: usize) -> Result<ort::session::builder::Session
 fn load_session_with_device(path: &Path, threads: usize, device: &str) -> Result<Session, BoxErr> {
     let fname = path.file_name().unwrap_or_default().to_string_lossy().to_string();
 
-    let force_cpu = device == "cpu" || std::env::var("LIGHTBLUE_FORCE_CPU").is_ok();
+    let force_cpu = device == "cpu" || std::env::var("PHONIKUD_FORCE_CPU").is_ok();
 
     if !force_cpu {
         let available = detect_available_providers();
@@ -1208,6 +492,10 @@ fn load_session_with_device(path: &Path, threads: usize, device: &str) -> Result
     Ok(session)
 }
 
+// ---------------------------------------------------------------------------
+// Fade helpers
+// ---------------------------------------------------------------------------
+
 /// Apply symmetric linear fade in and fade out.
 fn apply_fade(audio: &mut [f32], fade_duration: f32, sample_rate: u32) {
     apply_fade_in(audio, fade_duration, sample_rate);
@@ -1231,45 +519,197 @@ fn apply_fade_out(audio: &mut [f32], fade_duration: f32, sample_rate: u32) {
     }
 }
 
-/// Generate `n` samples from a standard normal distribution using a simple
-/// seeded xoshiro128+ PRNG with Box-Muller transform (matches numpy's
-/// RandomState(seed).randn behaviour closely enough for flow-matching init).
-fn randn_seeded(n: usize, seed: u64) -> Vec<f32> {
-    // Simple splitmix64 to seed xoshiro state
-    let mut state = seed;
-    let mut next_sm = || -> u64 {
-        state = state.wrapping_add(0x9e3779b97f4a7c15);
-        let mut z = state;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
-        z ^ (z >> 31)
-    };
-    let mut s = [next_sm(), next_sm(), next_sm(), next_sm()];
+// ---------------------------------------------------------------------------
+// Piper VITS config (loaded from model.config.json)
+// ---------------------------------------------------------------------------
 
-    let mut next_u64 = || -> u64 {
-        let result = (s[0].wrapping_add(s[3])).rotate_left(23).wrapping_add(s[0]);
-        let t = s[1] << 17;
-        s[2] ^= s[0];
-        s[3] ^= s[1];
-        s[1] ^= s[2];
-        s[0] ^= s[3];
-        s[2] ^= t;
-        s[3] = s[3].rotate_left(45);
-        result
-    };
+#[derive(Debug, serde::Deserialize)]
+struct PiperConfig {
+    audio: PiperAudioConfig,
+    phoneme_id_map: HashMap<String, Vec<i64>>,
+    inference: PiperInferenceConfig,
+}
 
-    let mut out = Vec::with_capacity(n);
-    while out.len() < n {
-        // Box-Muller transform
-        let u1 = (next_u64() >> 11) as f64 / (1u64 << 53) as f64;
-        let u2 = (next_u64() >> 11) as f64 / (1u64 << 53) as f64;
-        let u1 = if u1 < 1e-12 { 1e-12 } else { u1 };
-        let r = (-2.0 * u1.ln()).sqrt();
-        let theta = 2.0 * std::f64::consts::PI * u2;
-        out.push((r * theta.cos()) as f32);
-        if out.len() < n {
-            out.push((r * theta.sin()) as f32);
-        }
+#[derive(Debug, serde::Deserialize)]
+struct PiperAudioConfig {
+    sample_rate: u32,
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct PiperInferenceConfig {
+    noise_scale: f32,
+    length_scale: f32,
+    noise_w: f32,
+}
+
+// ---------------------------------------------------------------------------
+// PiperTTS
+// ---------------------------------------------------------------------------
+
+/// Piper VITS TTS engine.
+pub struct PiperTTS {
+    session: Session,
+    config: PiperConfig,
+    fade_duration: f32,
+}
+
+impl PiperTTS {
+    /// Create a new TTS engine from the given configuration.
+    ///
+    /// Loads `model.onnx` and `model.config.json` from `config.onnx_dir`.
+    pub fn new(config: &TTSConfig) -> Result<Self, BoxErr> {
+        // Derive the DLL directory (parent of models dir)
+        let dll_dir = config.onnx_dir.parent();
+        init_ort_with_dir(dll_dir)?;
+
+        let model_path = config.onnx_dir.join("model.onnx");
+        let config_path = config.onnx_dir.join("model.config.json");
+
+        log::info!("Loading Piper config from: {}", config_path.display());
+        let config_text = std::fs::read_to_string(&config_path)
+            .map_err(|e| format!("Failed to read {}: {e}", config_path.display()))?;
+        let piper_config: PiperConfig = serde_json::from_str(&config_text)
+            .map_err(|e| format!("Failed to parse {}: {e}", config_path.display()))?;
+        log::info!(
+            "Piper config: sample_rate={}, noise_scale={}, length_scale={}, noise_w={}, phoneme_map_size={}",
+            piper_config.audio.sample_rate,
+            piper_config.inference.noise_scale,
+            piper_config.inference.length_scale,
+            piper_config.inference.noise_w,
+            piper_config.phoneme_id_map.len(),
+        );
+
+        log::info!("Loading Piper ONNX model from: {}", model_path.display());
+        let t0 = std::time::Instant::now();
+        let session = load_session_with_device(&model_path, config.threads, &config.device)?;
+        log::info!("Piper model loaded in {:?}", t0.elapsed());
+
+        Ok(Self {
+            session,
+            config: piper_config,
+            fade_duration: config.fade_duration,
+        })
     }
-    out
+
+    /// Get the audio sample rate.
+    pub fn sample_rate(&self) -> u32 {
+        self.config.audio.sample_rate
+    }
+
+    /// Run inference: IPA string -> f32 PCM audio.
+    ///
+    /// `_style_json` and `_steps` are kept for API compatibility but ignored
+    /// (Piper VITS does not use style or diffusion steps).
+    pub fn infer(
+        &mut self,
+        ipa: &str,
+        _style_json: Option<&str>,
+        _steps: Option<u32>,
+    ) -> Result<Vec<f32>, BoxErr> {
+        let phoneme_ids = self.phoneme_to_ids(ipa);
+        let seq_len = phoneme_ids.len();
+
+        if seq_len == 0 {
+            log::warn!("Empty phoneme sequence for IPA: \"{}\"", ipa);
+            return Ok(Vec::new());
+        }
+
+        // Build input tensors
+        let input_ids = Array2::from_shape_vec((1, seq_len), phoneme_ids)?;
+        let input_lengths = Array1::from_vec(vec![seq_len as i64]);
+        let scales = Array1::from_vec(vec![
+            self.config.inference.noise_scale,
+            self.config.inference.length_scale,
+            self.config.inference.noise_w,
+        ]);
+
+        let input_value = Value::from_array(input_ids)?;
+        let lengths_value = Value::from_array(input_lengths)?;
+        let scales_value = Value::from_array(scales)?;
+
+        let t0 = std::time::Instant::now();
+        let outputs = self.session.run(ort::inputs![
+            "input" => input_value,
+            "input_lengths" => lengths_value,
+            "scales" => scales_value,
+        ])?;
+        log::info!("Piper inference: {:?} (seq_len={})", t0.elapsed(), seq_len);
+
+        let (_shape, data) = outputs["output"].try_extract_tensor::<f32>()?;
+        let mut samples: Vec<f32> = data.iter().copied().collect();
+
+        // Volume boost (matches reference Python code): multiply by 2, clamp to [-1, 1]
+        for s in &mut samples {
+            *s = (*s * 2.0).clamp(-1.0, 1.0);
+        }
+
+        Ok(samples)
+    }
+
+    /// Stream inference: runs a single-pass Piper inference and sends all
+    /// samples to the sink callback.
+    ///
+    /// Applies fade-in if `is_first`, fade-out if `is_last`.
+    pub fn infer_stream(
+        &mut self,
+        ipa: &str,
+        style_json: Option<&str>,
+        steps: Option<u32>,
+        is_first: bool,
+        is_last: bool,
+        mut sink: impl FnMut(Vec<f32>) -> Result<(), BoxErr>,
+    ) -> Result<(), BoxErr> {
+        let mut audio = self.infer(ipa, style_json, steps)?;
+
+        if audio.is_empty() {
+            return Ok(());
+        }
+
+        let sr = self.sample_rate();
+        if is_first {
+            apply_fade_in(&mut audio, self.fade_duration, sr);
+        }
+        if is_last {
+            apply_fade_out(&mut audio, self.fade_duration, sr);
+        }
+
+        sink(audio)
+    }
+
+    /// Convert an IPA string to a sequence of phoneme token IDs using the
+    /// model's `phoneme_id_map`.
+    ///
+    /// Format: BOS("^") + for each char: IDs + PAD("_") + EOS("$")
+    fn phoneme_to_ids(&self, ipa: &str) -> Vec<i64> {
+        let map = &self.config.phoneme_id_map;
+        let mut ids = Vec::new();
+
+        // BOS token
+        if let Some(bos_ids) = map.get("^") {
+            ids.extend_from_slice(bos_ids);
+        }
+
+        // Pad token looked up once
+        let pad_ids = map.get("_");
+
+        for ch in ipa.chars() {
+            let key = ch.to_string();
+            if let Some(char_ids) = map.get(&key) {
+                ids.extend_from_slice(char_ids);
+                // Append pad after each phoneme
+                if let Some(pad) = pad_ids {
+                    ids.extend_from_slice(pad);
+                }
+            } else {
+                log::warn!("Phoneme '{}' (U+{:04X}) not in phoneme_id_map, skipping", ch, ch as u32);
+            }
+        }
+
+        // EOS token
+        if let Some(eos_ids) = map.get("$") {
+            ids.extend_from_slice(eos_ids);
+        }
+
+        ids
+    }
 }

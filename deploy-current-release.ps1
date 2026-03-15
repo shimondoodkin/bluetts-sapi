@@ -2,10 +2,10 @@ $ErrorActionPreference = "Stop"
 
 $repoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $sourceDir = Join-Path $repoRoot "target\release"
-$installDir = "C:\Program Files\LightBlue TTS SAPI"
+$installDir = "C:\Program Files\Phonikud TTS SAPI"
 $reportPath = Join-Path $repoRoot "deploy-current-release-report.txt"
 
-Copy-Item (Join-Path $sourceDir "lightblue_sapi.dll") (Join-Path $installDir "lightblue_sapi.dll") -Force
+Copy-Item (Join-Path $sourceDir "phonikud_sapi.dll") (Join-Path $installDir "phonikud_sapi.dll") -Force
 Copy-Item (Join-Path $sourceDir "onnxruntime.dll") (Join-Path $installDir "onnxruntime.dll") -Force
 
 $optionalDlls = @(
@@ -23,12 +23,12 @@ foreach ($dll in $optionalDlls) {
     }
 }
 
-regsvr32 /s (Join-Path $installDir "lightblue_sapi.dll")
+regsvr32 /s (Join-Path $installDir "phonikud_sapi.dll")
 
-$sourceHash = (Get-FileHash (Join-Path $sourceDir "lightblue_sapi.dll") -Algorithm SHA256).Hash
-$installedHash = (Get-FileHash (Join-Path $installDir "lightblue_sapi.dll") -Algorithm SHA256).Hash
-$sourceItem = Get-Item (Join-Path $sourceDir "lightblue_sapi.dll")
-$installedItem = Get-Item (Join-Path $installDir "lightblue_sapi.dll")
+$sourceHash = (Get-FileHash (Join-Path $sourceDir "phonikud_sapi.dll") -Algorithm SHA256).Hash
+$installedHash = (Get-FileHash (Join-Path $installDir "phonikud_sapi.dll") -Algorithm SHA256).Hash
+$sourceItem = Get-Item (Join-Path $sourceDir "phonikud_sapi.dll")
+$installedItem = Get-Item (Join-Path $installDir "phonikud_sapi.dll")
 
 @(
     "source=$($sourceItem.FullName)"

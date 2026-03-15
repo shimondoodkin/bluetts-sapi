@@ -3,9 +3,9 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use lightblue_sapi::bridge::LightBlueSynthesizer;
-use lightblue_sapi::sapi::TtsSynthesizer;
-use lightblue_sapi::tts::TTSConfig;
+use phonikud_sapi::bridge::PhonikudSynthesizer;
+use phonikud_sapi::sapi::TtsSynthesizer;
+use phonikud_sapi::tts::TTSConfig;
 use std::path::PathBuf;
 
 fn main() {
@@ -29,41 +29,16 @@ fn main() {
     let models_dir = find_models_dir();
     let phonikud_model = models_dir.join("phonikud.onnx");
     let phonikud_tokenizer = models_dir.join("tokenizer.json");
-    let style_json = models_dir.join("style.json");
 
-    let style_json_path = if style_json.exists() {
-        Some(style_json.to_string_lossy().into_owned())
-    } else {
-        None
-    };
+    let tts_config = TTSConfig::new(&models_dir);
 
-    // Parse optional CLI args: --steps N --cfg F
-    let args: Vec<String> = std::env::args().collect();
-    let mut steps: Option<u32> = None;
-    let mut cfg_scale: Option<f32> = None;
-    let mut i = 1;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--steps" => { i += 1; steps = args.get(i).and_then(|s| s.parse().ok()); }
-            "--cfg" => { i += 1; cfg_scale = args.get(i).and_then(|s| s.parse().ok()); }
-            _ => {}
-        }
-        i += 1;
-    }
-
-    let mut tts_config = TTSConfig::new(&models_dir);
-    tts_config.default_style_json = style_json_path.as_ref().map(PathBuf::from);
-    if let Some(s) = steps { tts_config.steps = s; }
-    if let Some(c) = cfg_scale { tts_config.cfg_scale = c; }
-
-    eprintln!("=== Config: steps={}, cfg_scale={:.1} ===", tts_config.steps, tts_config.cfg_scale);
+    eprintln!("=== Config: device={} ===", tts_config.device);
     let t_load = Instant::now();
 
-    let synth = LightBlueSynthesizer::new(
+    let synth = PhonikudSynthesizer::new(
         tts_config,
         &phonikud_model.to_string_lossy(),
         &phonikud_tokenizer.to_string_lossy(),
-        style_json_path,
     )
     .unwrap_or_else(|e| {
         eprintln!("Error: {e}");

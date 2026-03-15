@@ -43,7 +43,7 @@ pub const ENGINE_CLSID_STR: &str = "A1B2C3D4-E5F6-7890-ABCD-EF1234567890";
 
 // Keep the old constant around as an alias so existing code that references
 // it continues to compile.
-pub const CLSID_LIGHTBLUE_TTS: GUID = ENGINE_CLSID;
+pub const CLSID_PHONIKUD_TTS: GUID = ENGINE_CLSID;
 
 // ---------------------------------------------------------------------------
 // Manually-defined COM interfaces

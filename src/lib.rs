@@ -1,4 +1,4 @@
-//! LightBlue TTS -- Hebrew neural text-to-speech as a Windows SAPI 5 voice engine.
+//! Phonikud TTS -- Hebrew neural text-to-speech as a Windows SAPI 5 voice engine.
 //!
 //! This crate is compiled as a `cdylib` and exposes the four standard COM DLL
 //! entry points (`DllGetClassObject`, `DllCanUnloadNow`, `DllRegisterServer`,
@@ -23,7 +23,7 @@ static INIT: Once = Once::new();
 /// while enumerating or instantiating the voice.
 pub fn init() {
     INIT.call_once(|| {
-        // If lightblue.log exists next to the DLL, log into it (debug level).
+        // If phonikud.log exists next to the DLL, log into it (debug level).
         // Otherwise fall back to env_logger (stderr, respects RUST_LOG).
         let mut file_logging = false;
         if let Some(dll_dir) = get_dll_dir() {
@@ -48,7 +48,7 @@ pub fn init() {
             let _ = env_logger::try_init();
         }
 
-        log::info!("LightBlue TTS engine initializing");
+        log::info!("Phonikud TTS engine initializing");
 
         // Register a lazy wrapper so COM activation stays fast.
         match create_lazy_synthesizer() {
@@ -61,7 +61,7 @@ pub fn init() {
                         log::warn!("Background warmup failed: {e}");
                     }
                 });
-                log::info!("LightBlue TTS lazy pipeline registered");
+                log::info!("Phonikud TTS lazy pipeline registered");
             }
             Err(e) => log::error!("Failed to prepare lazy TTS pipeline (will use stub): {e}"),
         }
@@ -70,7 +70,7 @@ pub fn init() {
 
 /// Determine the directory where our DLL lives, then create a lazy wrapper
 /// that can build the real synthesizer on first use.
-fn create_lazy_synthesizer() -> Result<Arc<bridge::LazyLightBlueSynthesizer>, Box<dyn std::error::Error>> {
+fn create_lazy_synthesizer() -> Result<Arc<bridge::LazyPhonikudSynthesizer>, Box<dyn std::error::Error>> {
     let dll_dir = get_dll_dir()
         .ok_or("Could not determine DLL directory")?;
     let dll_dir = PathBuf::from(&dll_dir);
@@ -125,22 +125,13 @@ fn create_lazy_synthesizer() -> Result<Arc<bridge::LazyLightBlueSynthesizer>, Bo
         }
     }
 
-    let style_json = models_dir.join("voices/male1.json");
-    let style_json_path = if style_json.exists() {
-        Some(style_json.to_string_lossy().into_owned())
-    } else {
-        None
-    };
-
     // Build TTSConfig
-    let mut tts_config = tts::TTSConfig::new(&models_dir);
-    tts_config.default_style_json = style_json_path.as_ref().map(PathBuf::from);
+    let tts_config = tts::TTSConfig::new(&models_dir);
 
-    let synth = bridge::LazyLightBlueSynthesizer::new(
+    let synth = bridge::LazyPhonikudSynthesizer::new(
         tts_config,
         &phonikud_model.to_string_lossy(),
         &phonikud_tokenizer.to_string_lossy(),
-        style_json_path,
     );
 
     Ok(Arc::new(synth))

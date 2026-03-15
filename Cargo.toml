@@ -1,5 +1,5 @@
 [package]
-name = "lightblue-sapi"
+name = "phonikud-sapi"
 version = "0.1.0"
 edition = "2021"
 description = "Hebrew neural TTS as a Windows SAPI 5 voice engine"
@@ -54,15 +54,15 @@ uuid = { version = "1.0", features = ["v4"] }
 [dev-dependencies]
 
 [[bin]]
-name = "lightblue-tts"
+name = "phonikud-tts"
 path = "src/bin/tts_cli.rs"
 
 [[bin]]
-name = "lightblue-test"
-path = "src/bin/lightblue_test.rs"
+name = "phonikud-test"
+path = "src/bin/phonikud_test.rs"
 
 [[bin]]
-name = "lightblue-download"
+name = "phonikud-download"
 path = "src/bin/download_models.rs"
 
 [features]

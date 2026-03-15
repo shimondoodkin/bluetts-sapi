@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Download LightBlue TTS SAPI models from HuggingFace.
+Download Phonikud TTS SAPI models from HuggingFace.
 
 Usage:
     python download_models.py                     # download models
@@ -47,7 +47,7 @@ def download_file(url, dest_path, force=False):
     print(f"  [download] {name}...", end="", flush=True)
 
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": "LightBlue-TTS-Downloader/1.0"})
+        req = urllib.request.Request(url, headers={"User-Agent": "Phonikud-TTS-Downloader/1.0"})
         with urllib.request.urlopen(req) as response:
             total = response.headers.get("Content-Length")
             total = int(total) if total else None
@@ -87,7 +87,7 @@ def find_base_dir():
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Download LightBlue TTS SAPI models")
+    parser = argparse.ArgumentParser(description="Download Phonikud TTS SAPI models")
     parser.add_argument("--dir", help="Target directory (default: auto-detect)")
     parser.add_argument("--force", action="store_true",
                         help="Re-download files even if they exist")
@@ -97,7 +97,7 @@ def main():
     base_dir = os.path.abspath(base_dir)
 
     print("=" * 50)
-    print("LightBlue TTS SAPI Model Downloader")
+    print("Phonikud TTS SAPI Model Downloader")
     print("=" * 50)
     print(f"Target: {base_dir}")
     print()

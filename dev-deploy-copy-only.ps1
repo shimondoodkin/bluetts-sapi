@@ -11,20 +11,20 @@
     powershell -ExecutionPolicy Bypass -Command "Start-Process powershell -Verb RunAs -Wait -ArgumentList '-ExecutionPolicy Bypass -File ""dev-deploy-copy-only.ps1""'"
 
     To verify deployment:
-    ls "$env:ProgramFiles\LightBlue TTS SAPI\*.dll"
+    ls "$env:ProgramFiles\Phonikud TTS SAPI\*.dll"
 #>
 
 $ErrorActionPreference = "Stop"
 
 param(
     [string]$BuildProfile = "release",
-    [string]$InstallDir = "$env:ProgramFiles\LightBlue TTS SAPI"
+    [string]$InstallDir = "$env:ProgramFiles\Phonikud TTS SAPI"
 )
 
 $repo = Split-Path -Parent $MyInvocation.MyCommand.Path
 $target = Join-Path $repo "target\$BuildProfile"
 
-$dllName = "lightblue_sapi.dll"
+$dllName = "phonikud_sapi.dll"
 $dllSource = Join-Path $target $dllName
 if (-not (Test-Path $dllSource)) {
     throw "DLL not found at $dllSource. Build first."

@@ -19,12 +19,12 @@ import pythoncom
 pythoncom.CoInitialize()
 import win32com.client
 _warmup_voice = win32com.client.Dispatch("SAPI.SpVoice")
-# Enumerate voices to trigger DLL loading in LightBlue engines.
+# Enumerate voices to trigger DLL loading in Phonikud engines.
 # Use synchronous speak to fully load models before showing the UI.
 _voices = _warmup_voice.GetVoices()
 for _i in range(_voices.Count):
     _desc = _voices.Item(_i).GetDescription()
-    if "LightBlue" in _desc:
+    if "Phonikud" in _desc:
         _warmup_voice.Voice = _voices.Item(_i)
         _warmup_voice.Speak(".", 0)  # Synchronous — blocks until models loaded
         break
@@ -44,7 +44,7 @@ SAMPLE_TEXT = "יש לי 3 חתולים ו-15 כלבים. הם אוהבים לש
 class TTSHighlightApp(QWidget):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("LightBlue TTS - Word Highlight")
+        self.setWindowTitle("Phonikud TTS - Word Highlight")
         self.setLayoutDirection(Qt.RightToLeft)
         self.setMinimumWidth(600)
         self.setMinimumHeight(400)
@@ -123,14 +123,14 @@ class TTSHighlightApp(QWidget):
         self.last_len = 0
 
     def _populate_voices(self):
-        """Fill the voice combo with available SAPI voices, selecting first LightBlue one."""
+        """Fill the voice combo with available SAPI voices, selecting first Phonikud one."""
         voices = self.voice.GetVoices()
         select_idx = 0
         for i in range(voices.Count):
             v = voices.Item(i)
             desc = v.GetDescription()
             self.voice_combo.addItem(desc, i)
-            if "LightBlue" in desc and "8 CPU" in desc and select_idx == 0:
+            if "Phonikud" in desc and "8 CPU" in desc and select_idx == 0:
                 select_idx = self.voice_combo.count() - 1
         if select_idx:
             self.voice_combo.setCurrentIndex(select_idx)

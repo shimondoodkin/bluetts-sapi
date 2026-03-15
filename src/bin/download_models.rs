@@ -1,4 +1,4 @@
-//! LightBlue TTS model downloader with progress bars.
+//! Phonikud TTS model downloader with progress bars.
 //!
 //! Downloads ONNX models, phonikud model, tokenizer, style configs,
 //! and ONNX Runtime from HuggingFace / GitHub.
@@ -53,13 +53,13 @@ fn default_install_dir() -> PathBuf {
         .and_then(|p| p.parent().map(|p| p.to_path_buf()));
 
     if let Some(dir) = &exe_dir {
-        // If we're in the install directory (has lightblue_sapi.dll), use it
-        if dir.join("lightblue_sapi.dll").exists() {
+        // If we're in the install directory (has phonikud_sapi.dll), use it
+        if dir.join("phonikud_sapi.dll").exists() {
             return dir.clone();
         }
     }
 
-    PathBuf::from(r"C:\Program Files\LightBlue TTS")
+    PathBuf::from(r"C:\Program Files\Phonikud TTS")
 }
 
 fn download_file(client: &reqwest::blocking::Client, url: &str, dest: &Path, pb: &ProgressBar) -> Result<(), String> {
@@ -346,9 +346,9 @@ fn main() {
                 cuda = true;
             }
             "--help" | "-h" => {
-                println!("LightBlue TTS Model Downloader");
+                println!("Phonikud TTS Model Downloader");
                 println!();
-                println!("Usage: lightblue-download [OPTIONS]");
+                println!("Usage: phonikud-download [OPTIONS]");
                 println!();
                 println!("Options:");
                 println!("  -d, --dir <PATH>   Install directory (default: auto-detect or Program Files)");
@@ -365,7 +365,7 @@ fn main() {
         i += 1;
     }
 
-    println!("LightBlue TTS Model Downloader");
+    println!("Phonikud TTS Model Downloader");
     println!("Install directory: {}", install_dir.display());
     println!();
 
@@ -375,7 +375,7 @@ fn main() {
     fs::create_dir_all(install_dir.join("dictionaries")).ok();
 
     let client = reqwest::blocking::Client::builder()
-        .user_agent("LightBlue-TTS-Downloader/1.0")
+        .user_agent("Phonikud-TTS-Downloader/1.0")
         .build()
         .expect("failed to create HTTP client");
 
@@ -401,7 +401,7 @@ fn main() {
 
         if !prereqs_ok {
             println!("Please install the missing prerequisites above, then re-run:");
-            println!("  lightblue-download --cuda");
+            println!("  phonikud-download --cuda");
             println!();
             println!("Continuing with ORT CUDA download anyway...");
             println!();

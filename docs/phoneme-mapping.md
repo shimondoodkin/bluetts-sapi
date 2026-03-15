@@ -1,6 +1,6 @@
 # Phoneme Mapping — Hebrew TTS Model Vocabulary
 
-The LightBlue Hebrew TTS model uses a fixed set of IPA phonemes. All input text
+The Phonikud Hebrew TTS model uses a fixed set of IPA phonemes. All input text
 must be converted to this phoneme set before inference.
 
 ## Available Phonemes

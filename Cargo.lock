@@ -1090,31 +1090,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "lightblue-sapi"
-version = "0.1.0"
-dependencies = [
- "env_logger",
- "flate2",
- "hound",
- "indicatif 0.17.11",
- "log",
- "ndarray",
- "ort",
- "phonikud-rs",
- "regex",
- "reqwest",
- "serde",
- "serde_json",
- "tar",
- "thiserror 1.0.69",
- "unicode-normalization",
- "uuid",
- "windows",
- "windows-core",
- "zip",
-]
-
-[[package]]
 name = "linux-raw-sys"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1390,6 +1365,31 @@ dependencies = [
  "regex",
  "serde_json",
  "tokenizers",
+]
+
+[[package]]
+name = "phonikud-sapi"
+version = "0.1.0"
+dependencies = [
+ "env_logger",
+ "flate2",
+ "hound",
+ "indicatif 0.17.11",
+ "log",
+ "ndarray",
+ "ort",
+ "phonikud-rs",
+ "regex",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tar",
+ "thiserror 1.0.69",
+ "unicode-normalization",
+ "uuid",
+ "windows",
+ "windows-core",
+ "zip",
 ]
 
 [[package]]

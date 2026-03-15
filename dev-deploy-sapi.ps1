@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    Installs LightBlue TTS SAPI as a SAPI 5 voice on Windows.
+    Installs Phonikud TTS SAPI as a SAPI 5 voice on Windows.
 .DESCRIPTION
     Copies the built DLL, ONNX models, ONNX Runtime (DirectML/CUDA/OpenVINO),
     and Phonikud model to a permanent location and registers the COM server.
@@ -11,12 +11,12 @@
     powershell -ExecutionPolicy Bypass -Command "Start-Process powershell -Verb RunAs -Wait -ArgumentList '-ExecutionPolicy Bypass -File ""dev-deploy-sapi.ps1""'"
 
     To verify deployment:
-    ls "$env:ProgramFiles\LightBlue TTS SAPI\*.dll"
+    ls "$env:ProgramFiles\Phonikud TTS SAPI\*.dll"
 #>
 
 param(
     [string]$BuildProfile = "release",
-    [string]$InstallDir   = "$env:ProgramFiles\LightBlue TTS SAPI",
+    [string]$InstallDir   = "$env:ProgramFiles\Phonikud TTS SAPI",
     [switch]$PauseAtEnd
 )
 
@@ -26,7 +26,7 @@ $ErrorActionPreference = "Stop"
 $RepoRoot   = Split-Path -Parent $MyInvocation.MyCommand.Path
 $TargetDir  = Join-Path $RepoRoot "target\$BuildProfile"
 
-$DllName    = "lightblue_sapi.dll"
+$DllName    = "phonikud_sapi.dll"
 $DllSource  = Join-Path $TargetDir $DllName
 
 # Validate that the DLL exists
@@ -35,7 +35,7 @@ if (-not (Test-Path $DllSource)) {
     exit 1
 }
 
-Write-Host "Installing LightBlue TTS SAPI to: $InstallDir" -ForegroundColor Cyan
+Write-Host "Installing Phonikud TTS SAPI to: $InstallDir" -ForegroundColor Cyan
 
 # Create install directory
 if (-not (Test-Path $InstallDir)) {
@@ -99,7 +99,7 @@ if ($regResult.ExitCode -ne 0) {
 }
 
 Write-Host ""
-Write-Host "LightBlue TTS SAPI installed successfully!" -ForegroundColor Green
+Write-Host "Phonikud TTS SAPI installed successfully!" -ForegroundColor Green
 Write-Host "The voice should now appear in Windows Speech settings and any SAPI 5 application."
 
 if ($PauseAtEnd) {

@@ -1,16 +1,16 @@
-//! CLI tool for LightBlue Hebrew TTS.
+//! CLI tool for Phonikud Hebrew TTS.
 //!
 //! Usage:
-//!   lightblue-tts <output.wav> <text>                       — synthesize speech
-//!   lightblue-tts register --name "Name" --style file.json  — register custom voice
-//!   lightblue-tts unregister --name "Name"                  — unregister custom voice
-//!   lightblue-tts list                                      — list registered voices
+//!   phonikud-tts <output.wav> <text>                       — synthesize speech
+//!   phonikud-tts register --name "Name" --style file.json  — register custom voice
+//!   phonikud-tts unregister --name "Name"                  — unregister custom voice
+//!   phonikud-tts list                                      — list registered voices
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use lightblue_sapi::bridge::LightBlueSynthesizer;
-use lightblue_sapi::tts::TTSConfig;
+use phonikud_sapi::bridge::PhonikudSynthesizer;
+use phonikud_sapi::tts::TTSConfig;
 
 fn main() {
     env_logger::init();
@@ -30,7 +30,7 @@ fn main() {
 }
 
 fn print_usage(prog: &str) {
-    eprintln!("LightBlue Hebrew TTS — CLI tool\n");
+    eprintln!("Phonikud Hebrew TTS — CLI tool\n");
     eprintln!("Usage:");
     eprintln!("  {prog} <output.wav> [--style file.json] <hebrew text>   Synthesize speech");
     eprintln!("  {prog} register [options]                  Register a custom SAPI voice");
@@ -38,7 +38,7 @@ fn print_usage(prog: &str) {
     eprintln!("    --style path/to/style.json               Style JSON file (required)");
     eprintln!("    --gender Male|Female                     Voice gender (default: Male)");
     eprintln!("  {prog} unregister --name \"Display Name\"    Remove a custom SAPI voice");
-    eprintln!("  {prog} list                                List registered LightBlue voices");
+    eprintln!("  {prog} list                                List registered Phonikud voices");
 }
 
 // ---------------------------------------------------------------------------
@@ -76,7 +76,6 @@ fn cmd_synthesize(args: &[String]) {
 
     let phonikud_model = models_dir.join("phonikud.onnx");
     let phonikud_tokenizer = models_dir.join("tokenizer.json");
-    let style_json = models_dir.join("style.json");
 
     for (name, path) in [
         ("models dir", models_dir.as_path()),
@@ -89,23 +88,15 @@ fn cmd_synthesize(args: &[String]) {
         }
     }
 
-    let style_json_path = if style_json.exists() {
-        Some(style_json.to_string_lossy().into_owned())
-    } else {
-        None
-    };
-
-    let mut tts_config = TTSConfig::new(&models_dir);
-    tts_config.default_style_json = style_json_path.as_ref().map(PathBuf::from);
+    let tts_config = TTSConfig::new(&models_dir);
 
     eprintln!("Loading models from: {}", models_dir.display());
     let t_load = std::time::Instant::now();
 
-    let synth = LightBlueSynthesizer::new(
+    let synth = PhonikudSynthesizer::new(
         tts_config,
         &phonikud_model.to_string_lossy(),
         &phonikud_tokenizer.to_string_lossy(),
-        style_json_path,
     )
     .unwrap_or_else(|e| {
         eprintln!("Error initializing synthesizer: {e}");
@@ -113,7 +104,7 @@ fn cmd_synthesize(args: &[String]) {
     });
     eprintln!("Models loaded in {:.2?}", t_load.elapsed());
 
-    let synth: Arc<dyn lightblue_sapi::sapi::TtsSynthesizer> = Arc::new(synth);
+    let synth: Arc<dyn phonikud_sapi::sapi::TtsSynthesizer> = Arc::new(synth);
 
     eprintln!("Synthesizing: \"{}\"", text);
     let t_synth = std::time::Instant::now();
@@ -212,7 +203,7 @@ fn cmd_register(args: &[String]) {
 
     // Write registry entries
     unsafe {
-        let clsid_braced = format!("{{{}}}", lightblue_sapi::sapi::ENGINE_CLSID_STR);
+        let clsid_braced = format!("{{{}}}", phonikud_sapi::sapi::ENGINE_CLSID_STR);
         let token_subkey = format!(
             "SOFTWARE\\Microsoft\\Speech\\Voices\\Tokens\\{}",
             token_name
@@ -233,7 +224,7 @@ fn cmd_register(args: &[String]) {
             (Some("Language"), "40D"),
             (Some("Gender"), &gender),
             (Some("Name"), &name),
-            (Some("Vendor"), "LightBlue"),
+            (Some("Vendor"), "Phonikud"),
         ]).is_err() {
             eprintln!("Error: Failed to write registry attributes.");
             std::process::exit(1);
@@ -316,7 +307,7 @@ fn cmd_list() {
             return;
         }
 
-        let clsid_expected = format!("{{{}}}", lightblue_sapi::sapi::ENGINE_CLSID_STR);
+        let clsid_expected = format!("{{{}}}", phonikud_sapi::sapi::ENGINE_CLSID_STR);
         let mut index = 0u32;
         loop {
             let mut name_buf = vec![0u16; 256];
@@ -404,8 +395,8 @@ fn sanitize_token_name(name: &str) -> String {
         .map(|c| if c.is_alphanumeric() { c } else { '_' })
         .collect();
     // Prefix to avoid collisions
-    if !token.starts_with("LightBlue") {
-        token = format!("LightBlue_{token}");
+    if !token.starts_with("Phonikud") {
+        token = format!("Phonikud_{token}");
     }
     token
 }

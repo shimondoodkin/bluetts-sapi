@@ -1,24 +1,23 @@
-//! Bridge between the SAPI engine and the HebrewTTS pipeline.
+//! Bridge between the SAPI engine and the PiperTTS pipeline.
 //!
-//! `LightBlueSynthesizer` implements `TtsSynthesizer` by:
+//! `PhonikudSynthesizer` implements `TtsSynthesizer` by:
 //! 1. Expanding/normalizing input text
 //! 2. Preserving a best-effort map from original text spans to normalized words
 //! 3. Diacritizing + phonemizing normalized words to estimate timings
-//! 4. Running neural TTS inference via `HebrewTTS`
+//! 4. Running neural TTS inference via `PiperTTS`
 
 use std::sync::{Mutex, OnceLock};
 
 use crate::phonemize;
 use crate::sapi::{BoxErr, SynthesisMetadata, SynthesisOutput, TextSpan, TtsSynthesizer, WordTiming};
-use crate::tts::{HebrewTTS, TTSConfig};
+use crate::tts::{PiperTTS, TTSConfig};
 use phonikud_rs::expander;
 
-/// Wrapper that wires phonikud + phonemize + HebrewTTS into a single
+/// Wrapper that wires phonikud + phonemize + PiperTTS into a single
 /// `TtsSynthesizer` implementation for SAPI.
-pub struct LightBlueSynthesizer {
-    tts: Mutex<HebrewTTS>,
+pub struct PhonikudSynthesizer {
+    tts: Mutex<PiperTTS>,
     phonikud: Mutex<phonikud_rs::Phonikud>,
-    style_json_path: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -42,18 +41,16 @@ struct PreparedSynthesis {
     words: Vec<PreparedWord>,
 }
 
-impl LightBlueSynthesizer {
+impl PhonikudSynthesizer {
     /// Create a new synthesizer.
     ///
     /// * `config` — TTS model configuration (ONNX dirs, etc.)
     /// * `phonikud_model` — path to the phonikud ONNX model
     /// * `phonikud_tokenizer` — path to the DictaBERT `tokenizer.json`
-    /// * `style_json_path` — optional default voice style JSON
     pub fn new(
         config: TTSConfig,
         phonikud_model: &str,
         phonikud_tokenizer: &str,
-        style_json_path: Option<String>,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let t_all = std::time::Instant::now();
         let pm = phonikud_model.to_string();
@@ -61,7 +58,7 @@ impl LightBlueSynthesizer {
         let (tts_result, phonikud_result) = std::thread::scope(|s| {
             let h_tts = s.spawn(move || {
                 let t0 = std::time::Instant::now();
-                let r = HebrewTTS::new(config);
+                let r = PiperTTS::new(&config);
                 log::info!("TTS models loaded in {:?}", t0.elapsed());
                 r
             });
@@ -103,7 +100,6 @@ impl LightBlueSynthesizer {
         Ok(Self {
             tts: Mutex::new(tts),
             phonikud: Mutex::new(phonikud),
-            style_json_path,
         })
     }
 
@@ -215,39 +211,35 @@ impl LightBlueSynthesizer {
 }
 
 /// Lazy wrapper that defers heavyweight model construction until first use.
-pub struct LazyLightBlueSynthesizer {
+pub struct LazyPhonikudSynthesizer {
     config: TTSConfig,
     phonikud_model: String,
     phonikud_tokenizer: String,
-    style_json_path: Option<String>,
-    inner: OnceLock<Result<LightBlueSynthesizer, String>>,
+    inner: OnceLock<Result<PhonikudSynthesizer, String>>,
 }
 
-impl LazyLightBlueSynthesizer {
+impl LazyPhonikudSynthesizer {
     pub fn new(
         config: TTSConfig,
         phonikud_model: &str,
         phonikud_tokenizer: &str,
-        style_json_path: Option<String>,
     ) -> Self {
         Self {
             config,
             phonikud_model: phonikud_model.to_string(),
             phonikud_tokenizer: phonikud_tokenizer.to_string(),
-            style_json_path,
             inner: OnceLock::new(),
         }
     }
 
-    fn get_or_init(&self) -> Result<&LightBlueSynthesizer, Box<dyn std::error::Error>> {
+    fn get_or_init(&self) -> Result<&PhonikudSynthesizer, Box<dyn std::error::Error>> {
         self.inner
             .get_or_init(|| {
-                log::info!("Loading LightBlue TTS models on demand");
-                LightBlueSynthesizer::new(
+                log::info!("Loading Phonikud TTS models on demand");
+                PhonikudSynthesizer::new(
                     self.config.clone(),
                     &self.phonikud_model,
                     &self.phonikud_tokenizer,
-                    self.style_json_path.clone(),
                 )
                 .map_err(|e| e.to_string())
             })
@@ -552,15 +544,14 @@ fn estimate_sentence_word_timings(
     timings
 }
 
-impl TtsSynthesizer for LightBlueSynthesizer {
+impl TtsSynthesizer for PhonikudSynthesizer {
     fn synthesize(
         &self,
         text: &str,
-        style_json: Option<&str>,
-        steps: Option<u32>,
+        _style_json: Option<&str>,
+        _steps: Option<u32>,
         _use_gpu: bool,
     ) -> Result<SynthesisOutput, BoxErr> {
-        let effective_style = style_json.or(self.style_json_path.as_deref());
         let prepared = self.prepare_synthesis(text)?;
 
         if prepared.combined_ipa.trim().is_empty() {
@@ -577,7 +568,7 @@ impl TtsSynthesizer for LightBlueSynthesizer {
         }
 
         let mut tts = self.tts.lock().unwrap();
-        let samples = tts.infer(&prepared.combined_ipa, effective_style, steps)?;
+        let samples = tts.infer(&prepared.combined_ipa, None, None)?;
         let sr = tts.sample_rate();
         let metadata = build_metadata(text, &prepared, samples.len(), sr);
         Ok(SynthesisOutput {
@@ -590,12 +581,11 @@ impl TtsSynthesizer for LightBlueSynthesizer {
     fn synthesize_stream(
         &self,
         text: &str,
-        style_json: Option<&str>,
-        steps: Option<u32>,
+        _style_json: Option<&str>,
+        _steps: Option<u32>,
         _use_gpu: bool,
         sink: &mut dyn FnMut(&[f32]) -> Result<(), BoxErr>,
     ) -> Result<SynthesisMetadata, BoxErr> {
-        let effective_style = style_json.or(self.style_json_path.as_deref());
         let expanded = expander::expand_text_with_spans(text);
         let normalized_text = expanded.text.clone();
         log::debug!("Normalized: \"{normalized_text}\"");
@@ -662,7 +652,7 @@ impl TtsSynthesizer for LightBlueSynthesizer {
                 sentence_ipa
             );
 
-            tts.infer_stream(sentence_ipa, effective_style, steps, is_first, is_last, |chunk| {
+            tts.infer_stream(sentence_ipa, None, None, is_first, is_last, |chunk| {
                 total_samples += chunk.len();
                 sink(&chunk)
             })?;
@@ -690,12 +680,11 @@ impl TtsSynthesizer for LightBlueSynthesizer {
     fn synthesize_sentences(
         &self,
         text: &str,
-        style_json: Option<&str>,
-        steps: Option<u32>,
+        _style_json: Option<&str>,
+        _steps: Option<u32>,
         _use_gpu: bool,
         on_sentence: &mut dyn FnMut(&str, &[WordTiming], &[f32]) -> Result<(), BoxErr>,
     ) -> Result<SynthesisMetadata, BoxErr> {
-        let effective_style = style_json.or(self.style_json_path.as_deref());
         let expanded = expander::expand_text_with_spans(text);
         let normalized_text = expanded.text.clone();
         log::debug!("Normalized: \"{normalized_text}\"");
@@ -779,8 +768,8 @@ impl TtsSynthesizer for LightBlueSynthesizer {
             let mut sentence_audio = Vec::new();
             tts.infer_stream(
                 sentence_ipa,
-                effective_style,
-                steps,
+                None,
+                None,
                 is_first,
                 is_last,
                 |chunk| {
@@ -832,7 +821,7 @@ impl TtsSynthesizer for LightBlueSynthesizer {
     }
 }
 
-impl TtsSynthesizer for LazyLightBlueSynthesizer {
+impl TtsSynthesizer for LazyPhonikudSynthesizer {
     fn synthesize(
         &self,
         text: &str,

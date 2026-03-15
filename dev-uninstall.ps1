@@ -1,21 +1,21 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    Uninstalls LightBlue TTS SAPI SAPI 5 voice from Windows.
+    Uninstalls Phonikud TTS SAPI SAPI 5 voice from Windows.
 .DESCRIPTION
     Unregisters the COM server and removes the installation directory.
 #>
 
 param(
-    [string]$InstallDir = "$env:ProgramFiles\LightBlue TTS SAPI"
+    [string]$InstallDir = "$env:ProgramFiles\Phonikud TTS SAPI"
 )
 
 $ErrorActionPreference = "Stop"
 
-$DllName = "lightblue_sapi.dll"
+$DllName = "phonikud_sapi.dll"
 $DllPath = Join-Path $InstallDir $DllName
 
-Write-Host "Uninstalling LightBlue TTS SAPI..." -ForegroundColor Cyan
+Write-Host "Uninstalling Phonikud TTS SAPI..." -ForegroundColor Cyan
 
 # 1. Unregister the COM server
 if (Test-Path $DllPath) {
@@ -37,4 +37,4 @@ if (Test-Path $InstallDir) {
 }
 
 Write-Host ""
-Write-Host "LightBlue TTS SAPI uninstalled successfully." -ForegroundColor Green
+Write-Host "Phonikud TTS SAPI uninstalled successfully." -ForegroundColor Green

@@ -1,8 +1,8 @@
 //! DllRegisterServer / DllUnregisterServer helpers.
 //!
-//! Registers two SAPI 5 voices (male and female) that share the same COM
-//! CLSID / DLL but use different style JSON files selected via a custom
-//! registry value on each voice token.
+//! Registers SAPI 5 voices that share the same COM CLSID / DLL but use
+//! different device settings selected via a custom registry value on each
+//! voice token.
 
 use windows::Win32::Foundation::{E_FAIL, S_OK};
 use windows::Win32::System::Registry::{
@@ -21,30 +21,12 @@ struct VoiceDef {
     token_name: &'static str,
     display_name: &'static str,
     gender: &'static str,
-    style_file: &'static str,
-    steps: u32,
     device: &'static str,
 }
 
 const VOICES: &[VoiceDef] = &[
-    // Male voices — CPU variants
-    VoiceDef { token_name: "LightBlueHebrewMale_4CPU",   display_name: "LightBlueTTS Shaul 4 CPU - Hebrew",   gender: "Male",   style_file: "voices/male1.json",   steps: 4,   device: "CPU" },
-    VoiceDef { token_name: "LightBlueHebrewMale_8CPU",   display_name: "LightBlueTTS Shaul 8 CPU - Hebrew",   gender: "Male",   style_file: "voices/male1.json",   steps: 8,   device: "CPU" },
-    VoiceDef { token_name: "LightBlueHebrewMale_32CPU",  display_name: "LightBlueTTS Shaul 32 CPU - Hebrew",  gender: "Male",   style_file: "voices/male1.json",   steps: 32,  device: "CPU" },
-    VoiceDef { token_name: "LightBlueHebrewMale_64CPU",  display_name: "LightBlueTTS Shaul 64 CPU - Hebrew",  gender: "Male",   style_file: "voices/male1.json",   steps: 64,  device: "CPU" },
-    // Male voices — GPU variants
-    VoiceDef { token_name: "LightBlueHebrewMale_8GPU",   display_name: "LightBlueTTS Shaul 8 GPU - Hebrew",   gender: "Male",   style_file: "voices/male1.json",   steps: 8,   device: "GPU" },
-    VoiceDef { token_name: "LightBlueHebrewMale_32GPU",  display_name: "LightBlueTTS Shaul 32 GPU - Hebrew",  gender: "Male",   style_file: "voices/male1.json",   steps: 32,  device: "GPU" },
-    VoiceDef { token_name: "LightBlueHebrewMale_64GPU",  display_name: "LightBlueTTS Shaul 64 GPU - Hebrew",  gender: "Male",   style_file: "voices/male1.json",   steps: 64,  device: "GPU" },
-    // Female voices — CPU variants
-    VoiceDef { token_name: "LightBlueHebrewFemale_4CPU",   display_name: "LightBlueTTS Rotem 4 CPU - Hebrew",   gender: "Female", style_file: "voices/female1.json", steps: 4,   device: "CPU" },
-    VoiceDef { token_name: "LightBlueHebrewFemale_8CPU",   display_name: "LightBlueTTS Rotem 8 CPU - Hebrew",   gender: "Female", style_file: "voices/female1.json", steps: 8,   device: "CPU" },
-    VoiceDef { token_name: "LightBlueHebrewFemale_32CPU",  display_name: "LightBlueTTS Rotem 32 CPU - Hebrew",  gender: "Female", style_file: "voices/female1.json", steps: 32,  device: "CPU" },
-    VoiceDef { token_name: "LightBlueHebrewFemale_64CPU",  display_name: "LightBlueTTS Rotem 64 CPU - Hebrew",  gender: "Female", style_file: "voices/female1.json", steps: 64,  device: "CPU" },
-    // Female voices — GPU variants
-    VoiceDef { token_name: "LightBlueHebrewFemale_8GPU",   display_name: "LightBlueTTS Rotem 8 GPU - Hebrew",   gender: "Female", style_file: "voices/female1.json", steps: 8,   device: "GPU" },
-    VoiceDef { token_name: "LightBlueHebrewFemale_32GPU",  display_name: "LightBlueTTS Rotem 32 GPU - Hebrew",  gender: "Female", style_file: "voices/female1.json", steps: 32,  device: "GPU" },
-    VoiceDef { token_name: "LightBlueHebrewFemale_64GPU",  display_name: "LightBlueTTS Rotem 64 GPU - Hebrew",  gender: "Female", style_file: "voices/female1.json", steps: 64,  device: "GPU" },
+    VoiceDef { token_name: "PhonikudHebrew_CPU", display_name: "PhonikudTTS Shaul CPU - Hebrew", gender: "Male", device: "CPU" },
+    VoiceDef { token_name: "PhonikudHebrew_GPU", display_name: "PhonikudTTS Shaul GPU - Hebrew", gender: "Male", device: "GPU" },
 ];
 
 // ---------------------------------------------------------------------------
@@ -150,8 +132,6 @@ pub unsafe fn register_server(dll_path: &str) -> HRESULT {
                 set_string_value(hkey, None, voice.display_name)?;
                 set_string_value(hkey, Some("CLSID"), &clsid_braced)?;
                 set_string_value(hkey, Some("40D"), voice.display_name)?;
-                set_string_value(hkey, Some("StyleFile"), voice.style_file)?;
-                set_string_value(hkey, Some("Steps"), &voice.steps.to_string())?;
                 set_string_value(hkey, Some("Device"), voice.device)?;
                 let _ = RegCloseKey(hkey);
                 Ok(())
@@ -169,7 +149,7 @@ pub unsafe fn register_server(dll_path: &str) -> HRESULT {
                 set_string_value(hkey, Some("Language"), "40D")?;
                 set_string_value(hkey, Some("Gender"), voice.gender)?;
                 set_string_value(hkey, Some("Name"), voice.display_name)?;
-                set_string_value(hkey, Some("Vendor"), "LightBlue")?;
+                set_string_value(hkey, Some("Vendor"), "Phonikud")?;
                 let _ = RegCloseKey(hkey);
                 Ok(())
             })() {
@@ -216,9 +196,17 @@ pub unsafe fn unregister_server() -> HRESULT {
 
     // Clean up legacy token names from previous versions
     for old_name in &[
-        "LightBlueHebrew", "LightBlueHebrewMale", "LightBlueHebrewFemale",
-        "LightBlueHebrewMale_100CPU", "LightBlueHebrewMale_100GPU",
-        "LightBlueHebrewFemale_100CPU", "LightBlueHebrewFemale_100GPU",
+        "PhonikudHebrew", "PhonikudHebrewMale", "PhonikudHebrewFemale",
+        "PhonikudHebrewMale_100CPU", "PhonikudHebrewMale_100GPU",
+        "PhonikudHebrewFemale_100CPU", "PhonikudHebrewFemale_100GPU",
+        "PhonikudHebrewMale_4CPU", "PhonikudHebrewMale_8CPU",
+        "PhonikudHebrewMale_32CPU", "PhonikudHebrewMale_64CPU",
+        "PhonikudHebrewMale_8GPU", "PhonikudHebrewMale_32GPU",
+        "PhonikudHebrewMale_64GPU",
+        "PhonikudHebrewFemale_4CPU", "PhonikudHebrewFemale_8CPU",
+        "PhonikudHebrewFemale_32CPU", "PhonikudHebrewFemale_64CPU",
+        "PhonikudHebrewFemale_8GPU", "PhonikudHebrewFemale_32GPU",
+        "PhonikudHebrewFemale_64GPU",
     ] {
         for root in &speech_roots {
             let old_token = wide(&format!("{}\\{}", root, old_name));
