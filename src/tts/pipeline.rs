@@ -20,153 +20,6 @@ type BoxErr = Box<dyn std::error::Error + Send + Sync>;
 static ORT_INIT: Once = Once::new();
 static mut ORT_INIT_ERROR: Option<String> = None;
 
-/// Find CUDA toolkit bin directory and add it to PATH.
-/// The CUDA toolkit installs to `C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.x\bin\`
-/// but this may not be on PATH, causing ORT CUDA EP to silently fail.
-fn add_cuda_to_dll_search_path() {
-    // Check if cudart64_12.dll is already on PATH
-    if let Ok(path_var) = std::env::var("PATH") {
-        for dir in path_var.split(';') {
-            if std::path::Path::new(dir).join("cudart64_12.dll").exists() {
-                log::info!("CUDA runtime already on PATH: {}", dir);
-                return;
-            }
-        }
-    }
-
-    let cuda_base = std::path::Path::new(r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA");
-    if !cuda_base.exists() {
-        return;
-    }
-
-    // Find the newest CUDA 12.x version directory
-    let mut best_dir: Option<std::path::PathBuf> = None;
-    if let Ok(versions) = std::fs::read_dir(cuda_base) {
-        for ver in versions.flatten() {
-            let name = ver.file_name();
-            let name_str = name.to_string_lossy();
-            if name_str.starts_with("v12.") {
-                let bin_dir = ver.path().join("bin");
-                if bin_dir.join("cudart64_12.dll").exists() {
-                    best_dir = Some(bin_dir);
-                }
-            }
-        }
-    }
-
-    if let Some(dir) = best_dir {
-        log::info!("Adding CUDA toolkit bin to PATH: {}", dir.display());
-        if let Ok(current_path) = std::env::var("PATH") {
-            std::env::set_var("PATH", format!("{};{}", dir.display(), current_path));
-        }
-    }
-}
-
-/// Find cuDNN 9 DLL directory and add it to PATH.
-/// This is needed because the NVIDIA cuDNN exe installer puts DLLs in
-/// `C:\Program Files\NVIDIA\CUDNN\v9.x\bin\12.x\` which is not on PATH.
-fn add_cudnn_to_dll_search_path() {
-    let cudnn_base = std::path::Path::new(r"C:\Program Files\NVIDIA\CUDNN");
-    if !cudnn_base.exists() {
-        return;
-    }
-
-    // Find the newest cuDNN version dir containing cudnn64_9.dll
-    let mut best_dir: Option<std::path::PathBuf> = None;
-    if let Ok(versions) = std::fs::read_dir(cudnn_base) {
-        for ver in versions.flatten() {
-            if let Some(dir) = find_cudnn_dll_dir(&ver.path()) {
-                best_dir = Some(dir);
-            }
-        }
-    }
-
-    if let Some(dir) = best_dir {
-        log::info!("Adding cuDNN DLL path to PATH: {}", dir.display());
-        // Prepend to PATH so dependent DLLs can be found
-        if let Ok(current_path) = std::env::var("PATH") {
-            std::env::set_var("PATH", format!("{};{}", dir.display(), current_path));
-        }
-    }
-}
-
-/// Recursively find a directory containing cudnn64_9.dll under the given path.
-fn find_cudnn_dll_dir(dir: &std::path::Path) -> Option<std::path::PathBuf> {
-    if let Ok(entries) = std::fs::read_dir(dir) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_file() && path.file_name().and_then(|f| f.to_str()) == Some("cudnn64_9.dll") {
-                return Some(dir.to_path_buf());
-            }
-            if path.is_dir() {
-                if let Some(found) = find_cudnn_dll_dir(&path) {
-                    return Some(found);
-                }
-            }
-        }
-    }
-    None
-}
-
-/// Find OpenVINO runtime DLLs and add to PATH.
-/// Checks common install locations and the exe's own directory.
-fn add_openvino_to_dll_search_path() {
-    // Check if openvino.dll is already findable
-    if let Ok(path_var) = std::env::var("PATH") {
-        for dir in path_var.split(';') {
-            if std::path::Path::new(dir).join("openvino.dll").exists() {
-                log::info!("OpenVINO already on PATH: {}", dir);
-                return;
-            }
-        }
-    }
-
-    // Check exe directory (for deployed installs)
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            if dir.join("openvino.dll").exists() {
-                log::info!("OpenVINO found next to exe: {}", dir.display());
-                if let Ok(current_path) = std::env::var("PATH") {
-                    std::env::set_var("PATH", format!("{};{}", dir.display(), current_path));
-                }
-                return;
-            }
-        }
-    }
-
-    // Check common OpenVINO install locations
-    let search_bases = [
-        std::path::PathBuf::from(r"C:\Program Files (x86)\Intel\openvino"),
-        std::path::PathBuf::from(r"C:\Program Files\Intel\openvino"),
-        std::path::PathBuf::from(r"C:\Intel\openvino"),
-    ];
-    for base in &search_bases {
-        // Try exact path and versioned paths (openvino_2025.3.0, etc.)
-        let candidates: Vec<std::path::PathBuf> = std::iter::once(base.clone())
-            .chain(
-                base.parent()
-                    .and_then(|p| std::fs::read_dir(p).ok())
-                    .into_iter()
-                    .flatten()
-                    .flatten()
-                    .map(|e| e.path())
-                    .filter(|p| p.file_name().and_then(|f| f.to_str()).map_or(false, |n| n.starts_with("openvino")))
-            )
-            .collect();
-
-        for candidate in candidates {
-            let bin_dir = candidate.join("runtime").join("bin").join("intel64").join("Release");
-            if bin_dir.join("openvino.dll").exists() {
-                log::info!("Adding OpenVINO DLL path to PATH: {}", bin_dir.display());
-                if let Ok(current_path) = std::env::var("PATH") {
-                    std::env::set_var("PATH", format!("{};{}", bin_dir.display(), current_path));
-                }
-                return;
-            }
-        }
-    }
-}
-
 /// Pre-load onnxruntime.dll using LoadLibraryExW with LOAD_WITH_ALTERED_SEARCH_PATH.
 ///
 /// This ensures that all implicit dependencies (vcruntime140.dll, msvcp140.dll, etc.)
@@ -242,7 +95,7 @@ fn diagnose_dll_load(dll_path: &std::path::Path) {
 
     // Check companion DLLs exist (don't load them — just file checks)
     if let Some(parent) = dll_path.parent() {
-        for dep in ["onnxruntime_providers_shared.dll", "DirectML.dll"] {
+        for dep in ["onnxruntime_providers_shared.dll"] {
             let dep_path = parent.join(dep);
             if dep_path.exists() {
                 log::info!("DLL diagnostic: {} found", dep);
@@ -253,18 +106,8 @@ fn diagnose_dll_load(dll_path: &std::path::Path) {
     }
 }
 
-fn init_ort() -> Result<(), BoxErr> {
-    init_ort_with_dir(None)
-}
-
 fn init_ort_with_dir(dll_dir: Option<&Path>) -> Result<(), BoxErr> {
     ORT_INIT.call_once(|| {
-        // Add CUDA toolkit and cuDNN DLL directories to PATH so ORT CUDA EP can find them.
-        add_cuda_to_dll_search_path();
-        add_cudnn_to_dll_search_path();
-        // Add OpenVINO runtime DLLs to search path.
-        add_openvino_to_dll_search_path();
-
         // Prefer loading from our own DLL directory to avoid picking up
         // a wrong version (e.g. Python's onnxruntime).
         // Search order: explicit dir, exe dir, then fallback to system.
@@ -370,48 +213,6 @@ fn query_ort_available_providers_inner() -> Vec<String> {
     }
 }
 
-/// Detect available providers by checking for EP DLLs next to the exe.
-fn detect_available_providers() -> Vec<&'static str> {
-    let mut providers = Vec::new();
-    let exe_dir = std::env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().map(|d| d.to_path_buf()));
-
-    let check_dll = |name: &str| -> bool {
-        // Check exe dir and PATH
-        if let Some(ref dir) = exe_dir {
-            if dir.join(name).exists() {
-                return true;
-            }
-        }
-        if let Ok(path_var) = std::env::var("PATH") {
-            for dir in path_var.split(';') {
-                if std::path::Path::new(dir).join(name).exists() {
-                    return true;
-                }
-            }
-        }
-        false
-    };
-
-    if check_dll("onnxruntime_providers_tensorrt.dll") {
-        providers.push("TensorRT");
-    }
-    if check_dll("onnxruntime_providers_cuda.dll") {
-        providers.push("CUDA");
-    }
-    if check_dll("onnxruntime_providers_openvino.dll") {
-        providers.push("OpenVINO");
-    }
-    // DirectML is built into the WinML onnxruntime.dll, no separate DLL needed
-    // but it's unreliable on low-end GPUs, so only add if explicitly requested
-    if std::env::var("PHONIKUD_USE_DIRECTML").is_ok() {
-        providers.push("DirectML");
-    }
-
-    providers
-}
-
 fn make_session_builder(threads: usize) -> Result<ort::session::builder::SessionBuilder, ort::Error> {
     let mut b = Session::builder()?;
     b = b.with_optimization_level(GraphOptimizationLevel::Level3)?;
@@ -419,74 +220,11 @@ fn make_session_builder(threads: usize) -> Result<ort::session::builder::Session
     if std::env::var("ORT_VERBOSE").is_ok() {
         b = b.with_log_level(ort::logging::LogLevel::Verbose)?;
     }
-    // Disable ORT's heuristic that moves small ops to CPU.
-    // Set ORT_NO_CPU_FALLBACK=1 to force all nodes onto the accelerator EP.
-    if std::env::var("ORT_NO_CPU_FALLBACK").is_ok() {
-        unsafe {
-            let api = ort::api();
-            let key = std::ffi::CString::new("session.disable_cpu_ep_fallback").unwrap();
-            let val = std::ffi::CString::new("1").unwrap();
-            let status = (api.AddSessionConfigEntry)(
-                ort::AsPointer::ptr(&b) as *mut _,
-                key.as_ptr(),
-                val.as_ptr(),
-            );
-            if !status.0.is_null() {
-                log::warn!("Failed to set disable_cpu_ep_fallback");
-                (api.ReleaseStatus)(status.0);
-            }
-        }
-    }
     Ok(b)
 }
 
-fn load_session_with_device(path: &Path, threads: usize, device: &str) -> Result<Session, BoxErr> {
+fn load_session(path: &Path, threads: usize) -> Result<Session, BoxErr> {
     let fname = path.file_name().unwrap_or_default().to_string_lossy().to_string();
-
-    let force_cpu = device == "cpu" || std::env::var("PHONIKUD_FORCE_CPU").is_ok();
-
-    if !force_cpu {
-        let available = detect_available_providers();
-        log::info!("Available EPs for {fname}: {:?}", available);
-
-        for ep_name in &available {
-            let result = match *ep_name {
-                "TensorRT" => {
-                    let cache_dir = path.parent().unwrap_or(path).to_string_lossy().to_string();
-                    make_session_builder(threads)
-                        .and_then(|b| b.with_execution_providers([
-                            ort::execution_providers::TensorRTExecutionProvider::default()
-                                .with_fp16(true)
-                                .with_engine_cache(true)
-                                .with_engine_cache_path(&cache_dir)
-                                .build()
-                        ]))
-                        .and_then(|b| b.commit_from_file(path))
-                }
-                "CUDA" => make_session_builder(threads)
-                    .and_then(|b| b.with_execution_providers([ort::execution_providers::CUDAExecutionProvider::default().build()]))
-                    .and_then(|b| b.commit_from_file(path)),
-                "OpenVINO" => make_session_builder(threads)
-                    .and_then(|b| b.with_execution_providers([ort::execution_providers::OpenVINO::default().build()]))
-                    .and_then(|b| b.commit_from_file(path)),
-                "DirectML" => make_session_builder(threads)
-                    .and_then(|b| b.with_execution_providers([ort::execution_providers::DirectMLExecutionProvider::default().build()]))
-                    .and_then(|b| b.commit_from_file(path)),
-                _ => continue,
-            };
-
-            match result {
-                Ok(session) => {
-                    log::info!("Loaded {fname} with {ep_name}");
-                    return Ok(session);
-                }
-                Err(e) => {
-                    log::info!("{ep_name} failed for {fname}: {e}");
-                }
-            }
-        }
-    }
-
     let session = make_session_builder(threads)?.commit_from_file(path)?;
     log::info!("Loaded {fname} with CPU");
     Ok(session)
@@ -581,7 +319,7 @@ impl PiperTTS {
 
         log::info!("Loading Piper ONNX model from: {}", model_path.display());
         let t0 = std::time::Instant::now();
-        let session = load_session_with_device(&model_path, config.threads, &config.device)?;
+        let session = load_session(&model_path, config.threads)?;
         log::info!("Piper model loaded in {:?}", t0.elapsed());
 
         Ok(Self {

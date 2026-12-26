@@ -2,8 +2,8 @@
 .SYNOPSIS
     Copies built files to the install directory without COM registration.
 .DESCRIPTION
-    Copies the DLL, CLI tool, ONNX Runtime DLLs (DirectML/CUDA/OpenVINO),
-    and models to the install directory. Does NOT register the COM server.
+    Copies the DLL, CLI tool, and onnxruntime.dll to the install directory.
+    Does NOT register the COM server.
     Useful for iterative development when COM is already registered.
 
     Requires admin privileges (writes to Program Files). Run from an elevated terminal, or use:
@@ -35,20 +35,19 @@ New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
 Copy-Item $dllSource (Join-Path $InstallDir $dllName) -Force
 
 $ortDlls = @(
-    "onnxruntime.dll", "onnxruntime_providers_shared.dll",
-    "DirectML.dll",
-    "onnxruntime_providers_cuda.dll", "onnxruntime_providers_tensorrt.dll",
-    "onnxruntime_providers_openvino.dll",
-    "openvino.dll", "openvino_c.dll",
-    "openvino_intel_cpu_plugin.dll", "openvino_intel_gpu_plugin.dll", "openvino_intel_npu_plugin.dll",
-    "openvino_onnx_frontend.dll", "openvino_ir_frontend.dll", "openvino_auto_plugin.dll",
-    "tbb12.dll"
+    "onnxruntime.dll"
 )
 foreach ($dll in $ortDlls) {
     $src = Join-Path $target $dll
     if (Test-Path $src) {
         Copy-Item $src (Join-Path $InstallDir $dll) -Force
     }
+}
+
+# Copy phonikud-tts.exe if present
+$cliExe = Join-Path $target "phonikud-tts.exe"
+if (Test-Path $cliExe) {
+    Copy-Item $cliExe (Join-Path $InstallDir "phonikud-tts.exe") -Force
 }
 
 $modelsSrc = Join-Path $repo "models"

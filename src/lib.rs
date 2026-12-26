@@ -85,8 +85,7 @@ fn create_lazy_synthesizer() -> Result<Arc<bridge::LazyPhonikudSynthesizer>, Box
     }
 
     // Add the DLL directory to the DLL search path so that dependencies of
-    // onnxruntime.dll (e.g. onnxruntime_providers_shared.dll, DirectML.dll,
-    // OpenVINO DLLs) can be found when loaded via LoadLibraryW.
+    // onnxruntime.dll can be found when loaded via LoadLibraryW.
     // SetDllDirectoryW is needed because SAPI hosts (svchost.exe etc.) won't
     // have our install dir in their search path, and modifying PATH env var
     // alone does NOT affect LoadLibraryW on modern Windows.

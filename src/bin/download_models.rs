@@ -13,14 +13,6 @@ use std::process;
 const ORT_VERSION: &str = "1.23.0-dev-20250730-1206-a89b038cd2";
 const ORT_PACKAGE: &str = "microsoft.ai.machinelearning";
 
-const ORT_CUDA_VERSION: &str = "1.23.2";
-/// DLLs to extract from the CUDA ORT tgz (relative paths inside the archive lib/ folder)
-const ORT_CUDA_DLLS: &[&str] = &[
-    "onnxruntime.dll",
-    "onnxruntime_providers_shared.dll",
-    "onnxruntime_providers_cuda.dll",
-];
-
 
 struct DownloadFile {
     url: &'static str,
@@ -29,20 +21,11 @@ struct DownloadFile {
 }
 
 const FILES: &[DownloadFile] = &[
-    // TTS ONNX models
-    DownloadFile { url: "https://huggingface.co/notmax123/LightBlue/resolve/main/backbone_keys.onnx", rel_path: "models/backbone_keys.onnx" },
-    DownloadFile { url: "https://huggingface.co/notmax123/LightBlue/resolve/main/text_encoder.onnx", rel_path: "models/text_encoder.onnx" },
-    DownloadFile { url: "https://huggingface.co/notmax123/LightBlue/resolve/main/reference_encoder.onnx", rel_path: "models/reference_encoder.onnx" },
-    DownloadFile { url: "https://huggingface.co/notmax123/LightBlue/resolve/main/vocoder.onnx", rel_path: "models/vocoder.onnx" },
-    DownloadFile { url: "https://huggingface.co/notmax123/LightBlue/resolve/main/length_pred.onnx", rel_path: "models/length_pred.onnx" },
-    DownloadFile { url: "https://huggingface.co/notmax123/LightBlue/resolve/main/length_pred_style.onnx", rel_path: "models/length_pred_style.onnx" },
-    DownloadFile { url: "https://huggingface.co/notmax123/LightBlue/resolve/main/stats.npz", rel_path: "models/stats.npz" },
-    DownloadFile { url: "https://huggingface.co/notmax123/LightBlue/resolve/main/uncond.npz", rel_path: "models/uncond.npz" },
-    // Voice styles
-    DownloadFile { url: "https://raw.githubusercontent.com/maxmelichov/Light-BlueTTS/main/voices/male1.json", rel_path: "models/voices/male1.json" },
-    DownloadFile { url: "https://raw.githubusercontent.com/maxmelichov/Light-BlueTTS/main/voices/female1.json", rel_path: "models/voices/female1.json" },
-    // Phonikud
-    DownloadFile { url: "https://huggingface.co/thewh1teagle/phonikud-onnx/resolve/main/phonikud-1.0.onnx", rel_path: "models/phonikud.onnx" },
+    // Piper VITS TTS model + config
+    DownloadFile { url: "https://huggingface.co/thewh1teagle/phonikud-tts-checkpoints/resolve/main/shaul.onnx", rel_path: "models/model.onnx" },
+    DownloadFile { url: "https://huggingface.co/thewh1teagle/phonikud-tts-checkpoints/resolve/main/model.config.json", rel_path: "models/model.config.json" },
+    // Phonikud G2P (diacritization)
+    DownloadFile { url: "https://huggingface.co/thewh1teagle/phonikud-onnx/resolve/main/phonikud-1.0.int8.onnx", rel_path: "models/phonikud.onnx" },
     DownloadFile { url: "https://huggingface.co/dicta-il/dictabert-large-char-menaked/raw/main/tokenizer.json", rel_path: "models/tokenizer.json" },
 ];
 
@@ -96,7 +79,7 @@ fn download_ort(client: &reqwest::blocking::Client, install_dir: &Path, pb: &Pro
         return Ok(());
     }
 
-    // WinML nightly build from Azure DevOps ORT-Nightly feed (GPU via DirectML)
+    // WinML nightly build from Azure DevOps ORT-Nightly feed
     let url = format!(
         "https://aiinfra.pkgs.visualstudio.com/PublicPackages/_packaging/ORT-Nightly/nuget/v3/flat2/{pkg}/{ver}/{pkg}.{ver}.nupkg",
         pkg = ORT_PACKAGE,
@@ -144,189 +127,11 @@ fn download_ort(client: &reqwest::blocking::Client, install_dir: &Path, pb: &Pro
     }
 }
 
-fn download_ort_cuda(client: &reqwest::blocking::Client, install_dir: &Path, pb: &ProgressBar) -> Result<(), String> {
-    let url = format!(
-        "https://github.com/microsoft/onnxruntime/releases/download/v{ver}/onnxruntime-win-x64-gpu-{ver}.tgz",
-        ver = ORT_CUDA_VERSION,
-    );
-    pb.set_message(format!("onnxruntime-cuda v{ORT_CUDA_VERSION} (downloading...)"));
-
-    let resp = client
-        .get(&url)
-        .send()
-        .map_err(|e| format!("request failed: {e}"))?;
-
-    if !resp.status().is_success() {
-        return Err(format!("HTTP {} from {url}", resp.status()));
-    }
-
-    let total = resp.content_length().unwrap_or(0);
-    if total > 0 {
-        pb.set_length(total);
-    }
-
-    let bytes = resp.bytes().map_err(|e| format!("read failed: {e}"))?;
-    pb.set_position(bytes.len() as u64);
-
-    // Extract DLLs from tgz
-    let cursor = std::io::Cursor::new(&bytes);
-    let gz = flate2::read::GzDecoder::new(cursor);
-    let mut archive = tar::Archive::new(gz);
-
-    let mut extracted = 0usize;
-    for entry in archive.entries().map_err(|e| format!("tar read failed: {e}"))? {
-        let mut entry = entry.map_err(|e| format!("tar entry failed: {e}"))?;
-        let path = entry.path().map_err(|e| format!("tar path failed: {e}"))?.to_path_buf();
-        let fname = path.file_name().and_then(|f| f.to_str()).unwrap_or("");
-
-        if ORT_CUDA_DLLS.contains(&fname) {
-            let dest = install_dir.join(fname);
-            let mut out = fs::File::create(&dest).map_err(|e| format!("create {fname} failed: {e}"))?;
-            std::io::copy(&mut entry, &mut out).map_err(|e| format!("extract {fname} failed: {e}"))?;
-            extracted += 1;
-        }
-    }
-
-    if extracted == ORT_CUDA_DLLS.len() {
-        pb.finish_with_message(format!("onnxruntime-cuda v{ORT_CUDA_VERSION} ({extracted} DLLs) OK"));
-        Ok(())
-    } else {
-        Err(format!("only extracted {extracted}/{} DLLs from tgz", ORT_CUDA_DLLS.len()))
-    }
-}
-
-/// Recursively search for a DLL file under a directory, returning the parent dir path.
-fn find_dll_recursive(dir: &Path, dll_name: &str) -> Option<String> {
-    if let Ok(entries) = fs::read_dir(dir) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_file() && path.file_name().and_then(|f| f.to_str()) == Some(dll_name) {
-                return Some(path.parent().unwrap().to_string_lossy().to_string());
-            }
-            if path.is_dir() {
-                if let Some(found) = find_dll_recursive(&path, dll_name) {
-                    return Some(found);
-                }
-            }
-        }
-    }
-    None
-}
-
-/// Check if CUDA 12 toolkit and cuDNN 9 are installed, print instructions if not.
-/// Returns true if both are found.
-fn check_cuda_prerequisites() -> bool {
-    let mut ok = true;
-
-    // Check for CUDA 12 — look for nvcc in common install paths
-    let cuda_found = (|| {
-        // Check CUDA_PATH env var
-        if let Ok(cuda_path) = env::var("CUDA_PATH") {
-            let p = PathBuf::from(&cuda_path);
-            if p.join("bin").join("nvcc.exe").exists() {
-                // Check version — CUDA 12+ folder is typically named v12.x
-                let name = p.file_name().and_then(|f| f.to_str()).unwrap_or("");
-                if name.starts_with("v12") {
-                    return Some(cuda_path);
-                }
-            }
-        }
-        // Check common paths
-        let base = PathBuf::from(r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA");
-        if base.exists() {
-            if let Ok(entries) = fs::read_dir(&base) {
-                for entry in entries.flatten() {
-                    let name = entry.file_name().to_string_lossy().to_string();
-                    if name.starts_with("v12")
-                        && entry.path().join("bin").join("nvcc.exe").exists()
-                    {
-                        return Some(entry.path().to_string_lossy().to_string());
-                    }
-                }
-            }
-        }
-        None
-    })();
-
-    match cuda_found {
-        Some(path) => println!("[OK] CUDA Toolkit found: {path}"),
-        None => {
-            ok = false;
-            println!("[!!] CUDA 12 Toolkit NOT found.");
-            println!();
-            println!("     ONNX Runtime CUDA requires CUDA Toolkit 12.x.");
-            println!("     Download and install from:");
-            println!("     https://developer.nvidia.com/cuda-12-6-3-download-archive");
-            println!();
-            println!("     After installing, restart your terminal so PATH is updated.");
-            println!();
-        }
-    }
-
-    // Check for cuDNN 9 — look for cudnn64_9.dll on PATH, CUDA dirs, or new NVIDIA cuDNN dir
-    let cudnn_found = (|| {
-        // Check PATH
-        if let Ok(path_var) = env::var("PATH") {
-            for dir in path_var.split(';') {
-                let p = PathBuf::from(dir).join("cudnn64_9.dll");
-                if p.exists() {
-                    return Some(dir.to_string());
-                }
-            }
-        }
-        // Check classic CUDA bin dirs
-        let base = PathBuf::from(r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA");
-        if base.exists() {
-            if let Ok(entries) = fs::read_dir(&base) {
-                for entry in entries.flatten() {
-                    let bin = entry.path().join("bin").join("cudnn64_9.dll");
-                    if bin.exists() {
-                        return Some(entry.path().join("bin").to_string_lossy().to_string());
-                    }
-                }
-            }
-        }
-        // Check new cuDNN 9 install location (C:\Program Files\NVIDIA\CUDNN\v9.x\...)
-        let cudnn_base = PathBuf::from(r"C:\Program Files\NVIDIA\CUDNN");
-        if cudnn_base.exists() {
-            if let Ok(versions) = fs::read_dir(&cudnn_base) {
-                for ver in versions.flatten() {
-                    // Search recursively for cudnn64_9.dll under each version dir
-                    let ver_path = ver.path();
-                    if let Some(found) = find_dll_recursive(&ver_path, "cudnn64_9.dll") {
-                        return Some(found);
-                    }
-                }
-            }
-        }
-        None
-    })();
-
-    match cudnn_found {
-        Some(path) => println!("[OK] cuDNN 9 found: {path}"),
-        None => {
-            ok = false;
-            println!("[!!] cuDNN 9 NOT found (cudnn64_9.dll).");
-            println!();
-            println!("     ONNX Runtime CUDA requires cuDNN 9.x for CUDA 12.");
-            println!("     Download the installer from (requires free NVIDIA account):");
-            println!("     https://developer.nvidia.com/cudnn-downloads");
-            println!();
-            println!("     Select: cuDNN 9.x.x for CUDA 12.x, Windows, exe installer.");
-            println!("     Run the installer and restart your terminal.");
-            println!();
-        }
-    }
-
-    ok
-}
-
 fn main() {
     let args: Vec<String> = env::args().collect();
 
     let mut install_dir = default_install_dir();
     let mut force = false;
-    let mut cuda = false;
 
     let mut i = 1;
     while i < args.len() {
@@ -342,9 +147,6 @@ fn main() {
             "--force" | "-f" => {
                 force = true;
             }
-            "--cuda" => {
-                cuda = true;
-            }
             "--help" | "-h" => {
                 println!("Phonikud TTS Model Downloader");
                 println!();
@@ -353,7 +155,6 @@ fn main() {
                 println!("Options:");
                 println!("  -d, --dir <PATH>   Install directory (default: auto-detect or Program Files)");
                 println!("  -f, --force        Re-download all files even if they exist");
-                println!("  --cuda             Download CUDA-enabled ONNX Runtime + check CUDA/cuDNN");
                 println!("  -h, --help         Show this help");
                 process::exit(0);
             }
@@ -392,33 +193,7 @@ fn main() {
     let mut errors = Vec::new();
 
     // Download ONNX Runtime
-    if cuda {
-        // Check CUDA prerequisites first
-        println!("Checking CUDA prerequisites...");
-        println!();
-        let prereqs_ok = check_cuda_prerequisites();
-        println!();
-
-        if !prereqs_ok {
-            println!("Please install the missing prerequisites above, then re-run:");
-            println!("  phonikud-download --cuda");
-            println!();
-            println!("Continuing with ORT CUDA download anyway...");
-            println!();
-        }
-
-        // CUDA variant — downloads from GitHub releases, overwrites default DLLs
-        let pb = multi.add(ProgressBar::new(0));
-        pb.set_style(style.clone());
-        match download_ort_cuda(&client, &install_dir, &pb) {
-            Ok(()) => pb.set_style(done_style.clone()),
-            Err(e) => {
-                pb.finish_with_message(format!("onnxruntime-cuda FAILED: {e}"));
-                pb.set_style(done_style.clone());
-                errors.push(format!("onnxruntime-cuda: {e}"));
-            }
-        }
-    } else {
+    {
         let pb = multi.add(ProgressBar::new(0));
         pb.set_style(style.clone());
         pb.set_message("onnxruntime.dll");

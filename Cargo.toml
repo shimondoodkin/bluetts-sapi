@@ -67,5 +67,3 @@ path = "src/bin/download_models.rs"
 
 [features]
 default = []
-cuda = ["ort/cuda"]
-openvino = []

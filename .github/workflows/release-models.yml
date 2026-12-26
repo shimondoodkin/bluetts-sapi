@@ -26,19 +26,6 @@ jobs:
         shell: bash
         run: python scripts/download_models.py --force
 
-      - name: Install Python dependencies
-        run: pip install onnx onnxsim numpy
-
-      - name: Backbone surgery
-        shell: bash
-        run: |
-          cp models/backbone_keys.onnx models/backbone_keys_orig.onnx
-          python scripts/backbone_surgery.py models/backbone_keys_orig.onnx models/backbone_keys.onnx
-          rm models/backbone_keys_orig.onnx
-
-      - name: Simplify models with onnxsim
-        run: python scripts/simplify_models_in_place.py
-
       - name: Create models ZIP
         shell: bash
         run: |

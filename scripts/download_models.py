@@ -18,20 +18,11 @@ import argparse
 
 # Files to download: (url, local_path)
 FILES = [
-    # TTS ONNX models
-    ("https://huggingface.co/notmax123/LightBlue/resolve/main/backbone_keys.onnx", "models/backbone_keys.onnx"),
-    ("https://huggingface.co/notmax123/LightBlue/resolve/main/text_encoder.onnx", "models/text_encoder.onnx"),
-    ("https://huggingface.co/notmax123/LightBlue/resolve/main/reference_encoder.onnx", "models/reference_encoder.onnx"),
-    ("https://huggingface.co/notmax123/LightBlue/resolve/main/vocoder.onnx", "models/vocoder.onnx"),
-    ("https://huggingface.co/notmax123/LightBlue/resolve/main/length_pred.onnx", "models/length_pred.onnx"),
-    ("https://huggingface.co/notmax123/LightBlue/resolve/main/length_pred_style.onnx", "models/length_pred_style.onnx"),
-    ("https://huggingface.co/notmax123/LightBlue/resolve/main/stats.npz", "models/stats.npz"),
-    ("https://huggingface.co/notmax123/LightBlue/resolve/main/uncond.npz", "models/uncond.npz"),
-    # Voice styles
-    ("https://raw.githubusercontent.com/maxmelichov/Light-BlueTTS/main/voices/male1.json", "models/voices/male1.json"),
-    ("https://raw.githubusercontent.com/maxmelichov/Light-BlueTTS/main/voices/female1.json", "models/voices/female1.json"),
-    # Phonikud
-    ("https://huggingface.co/thewh1teagle/phonikud-onnx/resolve/main/phonikud-1.0.onnx", "models/phonikud.onnx"),
+    # Piper VITS TTS model + config
+    ("https://huggingface.co/thewh1teagle/phonikud-tts-checkpoints/resolve/main/shaul.onnx", "models/model.onnx"),
+    ("https://huggingface.co/thewh1teagle/phonikud-tts-checkpoints/resolve/main/model.config.json", "models/model.config.json"),
+    # Phonikud G2P (diacritization)
+    ("https://huggingface.co/thewh1teagle/phonikud-onnx/resolve/main/phonikud-1.0.int8.onnx", "models/phonikud.onnx"),
     ("https://huggingface.co/dicta-il/dictabert-large-char-menaked/raw/main/tokenizer.json", "models/tokenizer.json"),
 ]
 

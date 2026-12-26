@@ -3,8 +3,8 @@
 .SYNOPSIS
     Installs Phonikud TTS SAPI as a SAPI 5 voice on Windows.
 .DESCRIPTION
-    Copies the built DLL, ONNX models, ONNX Runtime (DirectML/CUDA/OpenVINO),
-    and Phonikud model to a permanent location and registers the COM server.
+    Copies the built DLL, ONNX models, ONNX Runtime, and Phonikud model
+    to a permanent location and registers the COM server.
 
     Requires admin privileges. Run from an elevated terminal, or use:
 
@@ -46,26 +46,9 @@ if (-not (Test-Path $InstallDir)) {
 Write-Host "  Copying $DllName..."
 Copy-Item -Path $DllSource -Destination (Join-Path $InstallDir $DllName) -Force
 
-# 2. Copy onnxruntime.dll and provider/runtime DLLs (CUDA or OpenVINO if present)
+# 2. Copy onnxruntime.dll
 $OrtDlls = @(
-    "onnxruntime.dll",
-    "onnxruntime_providers_shared.dll",
-    # DirectML
-    "DirectML.dll",
-    # CUDA
-    "onnxruntime_providers_cuda.dll",
-    "onnxruntime_providers_tensorrt.dll",
-    # OpenVINO
-    "onnxruntime_providers_openvino.dll",
-    "openvino.dll",
-    "openvino_c.dll",
-    "openvino_intel_cpu_plugin.dll",
-    "openvino_intel_gpu_plugin.dll",
-    "openvino_intel_npu_plugin.dll",
-    "openvino_onnx_frontend.dll",
-    "openvino_ir_frontend.dll",
-    "openvino_auto_plugin.dll",
-    "tbb12.dll"
+    "onnxruntime.dll"
 )
 foreach ($dll in $OrtDlls) {
     $src = Join-Path $TargetDir $dll

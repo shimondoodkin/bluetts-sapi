@@ -32,7 +32,6 @@ fn main() {
 
     let tts_config = TTSConfig::new(&models_dir);
 
-    eprintln!("=== Config: device={} ===", tts_config.device);
     let t_load = Instant::now();
 
     let synth = PhonikudSynthesizer::new(
@@ -91,7 +90,7 @@ fn main() {
                 first_sentence_time = Some(t.elapsed());
             }
 
-            let dur = audio.len() as f64 / 44100.0;
+            let dur = audio.len() as f64 / 22050.0;
             eprintln!(
                 "  sentence {}: {} words, {:.2}s audio",
                 sentence_count,
@@ -112,7 +111,7 @@ fn main() {
         });
 
     let elapsed = t.elapsed();
-    let total_dur = total_samples as f64 / 44100.0;
+    let total_dur = total_samples as f64 / 22050.0;
     eprintln!();
     eprintln!("  sentences: {sentence_count}");
     eprintln!("  total words: {total_words}");

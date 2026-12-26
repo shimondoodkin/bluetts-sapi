@@ -21,12 +21,10 @@ struct VoiceDef {
     token_name: &'static str,
     display_name: &'static str,
     gender: &'static str,
-    device: &'static str,
 }
 
 const VOICES: &[VoiceDef] = &[
-    VoiceDef { token_name: "PhonikudHebrew_CPU", display_name: "PhonikudTTS Shaul CPU - Hebrew", gender: "Male", device: "CPU" },
-    VoiceDef { token_name: "PhonikudHebrew_GPU", display_name: "PhonikudTTS Shaul GPU - Hebrew", gender: "Male", device: "GPU" },
+    VoiceDef { token_name: "PhonikudHebrew", display_name: "PhonikudTTS Shaul - Hebrew", gender: "Male" },
 ];
 
 // ---------------------------------------------------------------------------
@@ -132,7 +130,6 @@ pub unsafe fn register_server(dll_path: &str) -> HRESULT {
                 set_string_value(hkey, None, voice.display_name)?;
                 set_string_value(hkey, Some("CLSID"), &clsid_braced)?;
                 set_string_value(hkey, Some("40D"), voice.display_name)?;
-                set_string_value(hkey, Some("Device"), voice.device)?;
                 let _ = RegCloseKey(hkey);
                 Ok(())
             })() {
@@ -196,7 +193,8 @@ pub unsafe fn unregister_server() -> HRESULT {
 
     // Clean up legacy token names from previous versions
     for old_name in &[
-        "PhonikudHebrew", "PhonikudHebrewMale", "PhonikudHebrewFemale",
+        "PhonikudHebrew_CPU", "PhonikudHebrew_GPU",
+        "PhonikudHebrewMale", "PhonikudHebrewFemale",
         "PhonikudHebrewMale_100CPU", "PhonikudHebrewMale_100GPU",
         "PhonikudHebrewFemale_100CPU", "PhonikudHebrewFemale_100GPU",
         "PhonikudHebrewMale_4CPU", "PhonikudHebrewMale_8CPU",

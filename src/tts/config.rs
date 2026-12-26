@@ -1,7 +1,5 @@
 use std::path::PathBuf;
 
-pub const SAMPLE_RATE: u32 = 22050;
-
 /// Runtime configuration for the TTS engine.
 #[derive(Debug, Clone)]
 pub struct TTSConfig {
@@ -11,8 +9,6 @@ pub struct TTSConfig {
     pub fade_duration: f32,
     /// Number of intra-op threads for ONNX Runtime.
     pub threads: usize,
-    /// Device/EP to use: "auto", "cpu", "cuda", "directml", "openvino".
-    pub device: String,
 }
 
 impl TTSConfig {
@@ -22,7 +18,6 @@ impl TTSConfig {
             onnx_dir: onnx_dir.into(),
             fade_duration: 0.01,
             threads: 4,
-            device: "auto".to_string(),
         }
     }
 }

@@ -8,21 +8,6 @@ $reportPath = Join-Path $repoRoot "deploy-current-release-report.txt"
 Copy-Item (Join-Path $sourceDir "phonikud_sapi.dll") (Join-Path $installDir "phonikud_sapi.dll") -Force
 Copy-Item (Join-Path $sourceDir "onnxruntime.dll") (Join-Path $installDir "onnxruntime.dll") -Force
 
-$optionalDlls = @(
-    "onnxruntime_providers_shared.dll",
-    "DirectML.dll",
-    "onnxruntime_providers_cuda.dll",
-    "onnxruntime_providers_tensorrt.dll",
-    "onnxruntime_providers_openvino.dll"
-)
-
-foreach ($dll in $optionalDlls) {
-    $src = Join-Path $sourceDir $dll
-    if (Test-Path $src) {
-        Copy-Item $src (Join-Path $installDir $dll) -Force
-    }
-}
-
 regsvr32 /s (Join-Path $installDir "phonikud_sapi.dll")
 
 $sourceHash = (Get-FileHash (Join-Path $sourceDir "phonikud_sapi.dll") -Algorithm SHA256).Hash

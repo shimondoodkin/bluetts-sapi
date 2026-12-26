@@ -288,8 +288,8 @@ fn cmd_unregister(args: &[String]) {
 fn cmd_list() {
     unsafe {
         use windows::Win32::System::Registry::{
-            RegOpenKeyExW, RegEnumKeyExW, RegQueryValueExW, RegCloseKey,
-            HKEY, HKEY_LOCAL_MACHINE, KEY_READ, REG_SZ,
+            RegOpenKeyExW, RegEnumKeyExW, RegCloseKey,
+            HKEY, HKEY_LOCAL_MACHINE, KEY_READ,
         };
 
         let base = "SOFTWARE\\Microsoft\\Speech\\Voices\\Tokens";

@@ -143,8 +143,6 @@ impl TtsSynthesizer for StubSynthesizer {
 #[windows_core::implement(ISpTTSEngine, ISpObjectWithToken)]
 pub struct TtsEngine {
     synthesizer: Arc<dyn TtsSynthesizer>,
-    /// Whether to use GPU for this voice (read from registry).
-    use_gpu: Mutex<bool>,
     /// COM token pointer from SetObjectToken; kept with AddRef/Release semantics.
     object_token: Mutex<*mut core::ffi::c_void>,
 }
@@ -154,7 +152,6 @@ impl TtsEngine {
     pub fn new(synthesizer: Arc<dyn TtsSynthesizer>) -> Self {
         Self {
             synthesizer,
-            use_gpu: Mutex::new(false),
             object_token: Mutex::new(std::ptr::null_mut()),
         }
     }
@@ -242,14 +239,9 @@ impl TtsEngine_Impl {
 
         log::debug!("SetObjectToken stored token {:?}", ptoken);
 
-        // Read the token's registry ID to determine which voice variant this is.
-        // Call ISpObjectToken::GetId via raw vtable (slot 16).
+        // Read the token's registry ID to identify which voice variant this is.
         if let Some(token_name) = get_token_name_from_com(ptoken) {
             log::info!("SetObjectToken: detected token '{token_name}'");
-            let settings = read_token_settings(&token_name);
-
-            log::info!("  Device: {}", if settings.use_gpu { "GPU" } else { "CPU" });
-            *self.use_gpu.lock().unwrap() = settings.use_gpu;
         }
 
         S_OK
@@ -413,7 +405,6 @@ impl TtsEngine_Impl {
         };
         log::info!("TtsEngine::Speak text=\"{}\" src_offset={}", text, text_src_offset);
 
-        let use_gpu = *self.use_gpu.lock().unwrap();
         let wants_word_boundary = site_wants_word_boundary(site);
         let synth_start = std::time::Instant::now();
 
@@ -425,7 +416,7 @@ impl TtsEngine_Impl {
             &text,
             None,
             None,
-            use_gpu,
+            false,
             &mut |original_text, words, samples| {
                 // Emit word boundary events for this sentence
                 if wants_word_boundary && !words.is_empty() {
@@ -751,73 +742,3 @@ unsafe fn get_token_name_from_com(ptoken: *mut core::ffi::c_void) -> Option<Stri
     id_str.rsplit('\\').next().map(|s| s.to_string())
 }
 
-/// Voice settings read from the SAPI token registry.
-struct VoiceTokenSettings {
-    use_gpu: bool,
-}
-
-/// Read a REG_SZ value from an open registry key.
-unsafe fn reg_read_sz(hkey: windows::Win32::System::Registry::HKEY, name: &str) -> Option<String> {
-    use windows::Win32::System::Registry::{RegQueryValueExW, REG_SZ};
-
-    let value_name: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
-    let mut buf = vec![0u8; 1024];
-    let mut buf_len = buf.len() as u32;
-    let mut reg_type = REG_SZ;
-    let status = RegQueryValueExW(
-        hkey,
-        windows_core::PCWSTR(value_name.as_ptr()),
-        None,
-        Some(&mut reg_type),
-        Some(buf.as_mut_ptr()),
-        Some(&mut buf_len),
-    );
-    if status.is_err() || buf_len == 0 {
-        return None;
-    }
-    let wide_slice = std::slice::from_raw_parts(buf.as_ptr() as *const u16, (buf_len as usize) / 2);
-    let end = wide_slice.iter().position(|&c| c == 0).unwrap_or(wide_slice.len());
-    let val = String::from_utf16_lossy(&wide_slice[..end]);
-    if val.is_empty() { None } else { Some(val) }
-}
-
-/// Read Device from the SAPI voice token registry.
-unsafe fn read_token_settings(token_name: &str) -> VoiceTokenSettings {
-    use windows::Win32::System::Registry::{
-        RegOpenKeyExW, RegCloseKey, HKEY, HKEY_LOCAL_MACHINE, KEY_READ,
-    };
-
-    let mut settings = VoiceTokenSettings {
-        use_gpu: false,
-    };
-
-    let subkeys = [
-        format!("SOFTWARE\\Microsoft\\Speech\\Voices\\Tokens\\{}", token_name),
-        format!("SOFTWARE\\Microsoft\\Speech_OneCore\\Voices\\Tokens\\{}", token_name),
-    ];
-
-    for subkey in &subkeys {
-        let subkey_w: Vec<u16> = subkey.encode_utf16().chain(std::iter::once(0)).collect();
-        let mut hkey = HKEY::default();
-        let status = RegOpenKeyExW(
-            HKEY_LOCAL_MACHINE,
-            windows_core::PCWSTR(subkey_w.as_ptr()),
-            0,
-            KEY_READ,
-            &mut hkey,
-        );
-        if status.is_err() {
-            continue;
-        }
-
-        // Device
-        if let Some(device) = reg_read_sz(hkey, "Device") {
-            settings.use_gpu = device.eq_ignore_ascii_case("GPU");
-        }
-
-        let _ = RegCloseKey(hkey);
-        break;
-    }
-
-    settings
-}
