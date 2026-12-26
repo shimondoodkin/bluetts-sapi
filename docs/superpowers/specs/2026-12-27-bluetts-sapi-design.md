@@ -1,0 +1,165 @@
+# BlueTTS for Windows: design
+
+Date: 2026-12-27. Status: waiting for approval.
+
+## Intent
+
+Move the Windows voice from the old LightBlue model to BlueTTS (BlueV3): new text handling,
+phonemizer, tokenizer, voice model and voice cloning. Users add voices themselves in a settings
+panel instead of getting a fixed list registered at install. The voice must work in any Windows
+SAPI 5 program, 32-bit or 64-bit.
+
+Why (assumed): to read with chosen or cloned voices in ordinary Windows reading programs.
+
+## Goals
+
+1. Hebrew, English, German, Spanish, Italian and Russian speech through SAPI 5.
+2. Works in 32-bit and 64-bit programs.
+3. Models are loaded once and shared by all programs.
+4. A panel to add a voice from a recording, preview it, rename, delete, and switch built-in voices
+   on or off. Changes show up in programs without an administrator prompt.
+5. Speech starts after the first sentence, stops at once when a program cancels, and word
+   highlighting and SAPI bookmarks work (screen readers depend on bookmarks).
+6. Upstream text and model updates can be pulled without porting them by hand.
+
+## Non-goals
+
+Yiddish, model training and export, recording from a microphone in the panel, Narrator's natural
+voices, non-Windows platforms, and an HTTP server.
+
+## Anti-goals
+
+- A broken voice list in other programs (a failing enumerator affects all SAPI voices).
+- A copied and drifting fork of upstream's text handling.
+- A program that loads gigabytes of models into its own process.
+
+## Constraints and facts
+
+- `blue-rs` (github.com/maxmelichov/MamboTTS, `crates/blue-rs`, MIT) is the author's Rust port:
+  text handling, G2P, inference, streaming by chunk, voice cloning from an audio file, optional GPU
+  (wgpu: DX12/Vulkan). It reports no word timings. Its README says golden tests check the text
+  stages against the Python reference. Not yet built or run here.
+- Models: `notmax123/BlueV3-onnx`. MamboTTS's `mambotts-registry` crate lists the files, sizes,
+  SHA-256 sums and the on-disk layout `blue-rs` expects (about 740 MB; the reference encoder,
+  136 MB, is separate).
+- Voices are JSON files tied to one checkpoint (`"model"`). Old LightBlue voices do not work.
+- Licences: RenikudPlus is CC BY 4.0 (attribution needed); the audio decoder is an OpenRAIL-M
+  derivative (use restrictions travel with it). Both are shown in the installer and the panel.
+
+## Approaches
+
+| | Approach | Trade-off |
+|---|---|---|
+| A | Engine inside each program (today's design) | Simple, but each program loads the models; 32-bit programs cannot hold them |
+| **B** | **Thin voice DLL (32 and 64-bit) plus one 64-bit helper** | **Chosen.** Shared models, crash isolation; adds a local protocol |
+| C | Bundle the Python package as the helper | Least porting, but ships a Python runtime; unneeded since `blue-rs` exists |
+
+For voices: writing registry entries per voice needs an administrator prompt on every change. A
+SAPI token enumerator, registered once at install, lists voices from a folder. **Chosen: the
+enumerator.** The technique is used by gexgd0419/NaturalVoiceSAPIAdapter (MIT).
+
+## Design
+
+A new repository folder, `bluetts-sapi`. The old `lightblue-sapi` is a source to copy from and is
+left unchanged.
+
+```
+program (32/64-bit)
+  └─ bluetts_sapi.dll  ── named pipe ──▶  bluetts-host.exe (64-bit) ── blue-rs ── models
+       enumerator + engine                   └─ tray icon + settings panel
+```
+
+### Pieces
+
+| Piece | Job | Depends on |
+|---|---|---|
+| `protocol` crate | Message types and framing | nothing Windows-specific |
+| `voices` crate | Read and write the voice catalog | nothing Windows-specific |
+| `sapi-dll` crate (x86, x64) | Token enumerator, `ISpTTSEngine`, pipe client | `protocol`, `voices` |
+| `host` crate (x64) | Load models, speak, clone, download, panel | `protocol`, `voices`, `blue-rs` (git, pinned commit) |
+| installer (NSIS) | Copy files, register both DLLs | |
+
+The DLL links no ONNX Runtime and loads no model.
+
+### Voice list
+
+- Registered under `HKLM\...\Speech\Voices\TokenEnums` in both the 64-bit and 32-bit views.
+- Tokens are built in memory from `%LOCALAPPDATA%\BlueTTS\voices.json` (the catalog) and the voice
+  files. Listing voices never starts the helper and never returns an error: a bad entry is skipped
+  and logged, and a missing catalog gives an empty list.
+- A voice's ID is fixed when it is created; renaming changes only the display name, so programs
+  keep their selection.
+- Each voice advertises all six languages.
+
+### Speaking
+
+1. The DLL sends text fragments (text, source offset, language id, rate, volume, bookmarks,
+   silences) and the voice ID. It starts the helper if it is not running.
+2. The helper splits the text into sentences, keeping source offsets, joining fragments under three
+   words to a neighbour. It calls `blue-rs` once per sentence.
+3. It streams back audio (44.1 kHz, 16-bit mono) and events. Word positions inside a sentence are
+   estimated from the word lengths, as the current engine does.
+4. When the program aborts, the DLL closes the request and the helper stops at the next chunk.
+
+Language: a language set by the program (SAPI XML) wins; otherwise Hebrew letters mean Hebrew,
+Cyrillic means Russian, and Latin letters use the voice's "Latin text language" (default English).
+
+One sentence is synthesised at a time. When several programs speak, requests take turns sentence
+by sentence.
+
+The pipe is per user and open only to that user. The helper starts at sign-in and keeps the models
+loaded until it is quit from the tray.
+
+### Settings panel
+
+A Tauri window in the helper (web view, so Hebrew displays right to left correctly).
+
+- **Voices:** the list, with on/off, preview, speed, Latin text language, rename, delete.
+- **Add voice:** pick WAV, MP3, FLAC, OGG or M4A (about 10 s; the first 9 s are used), name it,
+  preview, save. A note says to use only voices you have permission to copy.
+- **Models:** download with progress, resume and checksum; or point at an existing folder.
+- **General:** GPU on/off (off by default), start at sign-in, licences.
+
+### Errors
+
+- Models missing: speaking fails with a SAPI error and the tray shows "Download models".
+- Helper crash: the current request fails; the next one starts it again.
+- GPU fails to open: CPU is used (`blue-rs` behaviour) and the panel says so.
+- A recording under 1 s or unreadable: the panel shows why and saves nothing.
+
+## Calls made for you (change any)
+
+- **Programs covered:** ordinary desktop programs of the signed-in user, including ones run as
+  administrator. Not Windows services, the sign-in screen or sandboxed apps.
+- **Release:** public GitHub releases as before, unsigned, with an uninstaller.
+- **Built-in voices:** the bundle's 15 (LibriTTS-R speakers, CC BY 4.0), downloaded with the
+  models. All are on at first; each speaks all six languages.
+- **If `blue-rs` falls short:** fix it in a small fork, pinned, and offer the fix upstream. If it
+  cannot build or speak correctly at all, stop and revisit the design. "Upstream" means
+  MamboTTS's `blue-rs`; it follows BlueTTS.
+- **Speed:** `blue-rs` as it is (int8 step model on CPU, optional GPU). The first check measures
+  time to first audio; no further optimisation work is planned. CUDA, OpenVINO and DirectML
+  builds from the old engine are dropped.
+
+## Testing
+
+- Unit tests for `protocol`, `voices`, sentence splitting, offsets and language choice.
+- A helper test that runs without SAPI: text in, audio and events out.
+- A SAPI test script run by 64-bit and by 32-bit PowerShell: list voices, speak to a WAV, check
+  word and bookmark events, cancel.
+- By hand: Balabolka, NVDA and Windows speech settings.
+
+## Order of work
+
+1. **First, two checks that could change the design:** `blue-rs` builds on Windows and speaks all
+   six languages; a minimal enumerator's voice appears in 32-bit and 64-bit programs, including
+   Balabolka. If the enumerator fails there, fall back to registry entries written with an
+   administrator prompt.
+2. Helper speaking over the pipe.
+3. SAPI DLL.
+4. Panel and cloning.
+5. Model download and installer.
+
+## Left to the builder
+
+Message encoding, the exact catalog format, panel layout, and logging.
