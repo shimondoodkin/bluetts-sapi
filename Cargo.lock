@@ -119,7 +119,6 @@ dependencies = [
 [[package]]
 name = "blue-rs"
 version = "0.1.0"
-source = "git+https://github.com/maxmelichov/MamboTTS?rev=4cb4d479065241df852f7f6439b9855ece77dc9e#4cb4d479065241df852f7f6439b9855ece77dc9e"
 dependencies = [
  "anyhow",
  "bluetts-engine",

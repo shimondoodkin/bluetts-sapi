@@ -136,8 +136,11 @@ optional override on each voice.
    silences) and the voice ID. It starts the helper if it is not running.
 2. The helper splits the text into sentences, keeping source offsets, joining fragments under three
    words to a neighbour. It calls `blue-rs` once per sentence.
-3. It streams back audio (44.1 kHz, 16-bit mono) and events. Word positions inside a sentence are
-   estimated from the word lengths, as the current engine does.
+3. It streams back audio (44.1 kHz, 16-bit mono) and events. Word positions come from the model:
+   its attention says which letter each audio frame speaks (`vendor/blue-rs`, a small patch that
+   returns it). A written word said as several ("40") takes the time of its first. Where there is
+   no attention (the GPU engine), positions are estimated from word lengths. (Changed 2026-12-28:
+   the estimate alone was typically 0.3 s off; this is about 0.1 s.)
 4. When the program aborts, the DLL closes the request and the helper stops at the next chunk.
 
 Language: a language set by the program (SAPI XML) wins; otherwise Hebrew letters mean Hebrew,

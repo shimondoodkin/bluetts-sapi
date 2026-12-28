@@ -1,5 +1,6 @@
 //! The BlueTTS helper: loads the models and speaks.
 
+pub mod align;
 pub mod lifetime;
 pub mod server;
 pub mod speak;

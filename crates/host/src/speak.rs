@@ -16,6 +16,7 @@ use blue_rs::{
 use bluetts_protocol::{Fragment, Reply, SpeakRequest};
 use bluetts_voices::Voice;
 
+use crate::align::{self, Spoken};
 use crate::text::{self, Sentence};
 
 const RATE: u64 = 44_100;
@@ -26,6 +27,11 @@ pub trait Synth: Send {
     /// Loads whatever is needed. An error here fails every sentence.
     fn ready(&mut self) -> anyhow::Result<()> {
         Ok(())
+    }
+
+    /// The words of the last `synth`, where the engine can tell.
+    fn spoken(&mut self) -> Vec<Spoken> {
+        Vec::new()
     }
 
     fn synth(
@@ -44,6 +50,7 @@ pub struct BlueSynth {
     phonemizer: Phonemizer,
     models: PathBuf,
     styles: HashMap<PathBuf, VoiceStyle>,
+    said: Vec<Spoken>,
 }
 
 impl BlueSynth {
@@ -59,11 +66,16 @@ impl BlueSynth {
             .context("load front end")?,
             models: models.to_path_buf(),
             styles: HashMap::new(),
+            said: Vec::new(),
         })
     }
 }
 
 impl Synth for BlueSynth {
+    fn spoken(&mut self) -> Vec<Spoken> {
+        std::mem::take(&mut self.said)
+    }
+
     fn synth(
         &mut self,
         text: &str,
@@ -85,7 +97,27 @@ impl Synth for BlueSynth {
             speed,
             ..Default::default()
         };
-        self.tts.synthesize_text_streaming(&mut self.phonemizer, text, &self.styles[&path], options, on_chunk)?;
+        let mut before = 0;
+        let said = &mut self.said;
+        said.clear();
+        self.tts.synthesize_text_streaming_with_info(
+            &mut self.phonemizer,
+            text,
+            &self.styles[&path],
+            options,
+            |piece, info| {
+                // The piece starts with the silence that joins it to the last.
+                let offset = before + piece.len().saturating_sub(info.samples);
+                before += piece.len();
+                if let Some(a) = &info.alignment {
+                    let per_frame = info.samples as f64 / a.frames.max(1) as f64;
+                    said.extend(align::spoken_words(
+                        &a.weights, a.frames, a.symbols, &a.words, per_frame, offset,
+                    ));
+                }
+                on_chunk(piece)
+            },
+        )?;
         Ok(())
     }
 }
@@ -113,6 +145,10 @@ impl LazySynth {
 }
 
 impl Synth for LazySynth {
+    fn spoken(&mut self) -> Vec<Spoken> {
+        self.loaded.as_mut().map(|synth| synth.spoken()).unwrap_or_default()
+    }
+
     fn ready(&mut self) -> anyhow::Result<()> {
         self.load().map(|_| ())
     }
@@ -175,8 +211,8 @@ impl Writer<'_> {
     }
 }
 
-enum Spoken {
-    Audio(Vec<f32>),
+enum Outcome {
+    Audio(Vec<f32>, Vec<Spoken>),
     /// The program stopped listening.
     Gone,
     /// The engine cannot speak at all.
@@ -191,7 +227,7 @@ fn synthesize(
     sentence: &Sentence,
     speed: f64,
     listening: &dyn Fn() -> bool,
-) -> Spoken {
+) -> Outcome {
     // One sentence per turn: programs speaking at once alternate.
     let _turn = Turn::take(std::ptr::from_ref(synth).cast::<u8>() as usize);
     let mut synth = synth.lock().unwrap_or_else(PoisonError::into_inner);
@@ -199,7 +235,7 @@ fn synthesize(
     let mut gone = false;
     let result = catch_unwind(AssertUnwindSafe(|| {
         if let Err(e) = synth.ready() {
-            return Err(Spoken::Unready(e));
+            return Err(Outcome::Unready(e));
         }
         synth
             .synth(&sentence.text, sentence.lang, voice, speed, &mut |chunk| {
@@ -208,13 +244,13 @@ fn synthesize(
                 anyhow::ensure!(!gone, "cancelled");
                 Ok(())
             })
-            .map_err(Spoken::Failed)
+            .map_err(Outcome::Failed)
     }));
     match result {
-        _ if gone => Spoken::Gone,
-        Ok(Ok(())) => Spoken::Audio(audio),
-        Ok(Err(spoken)) => spoken,
-        Err(_) => Spoken::Failed(anyhow!("the speech engine crashed on this sentence")),
+        _ if gone => Outcome::Gone,
+        Ok(Ok(())) => Outcome::Audio(audio, synth.spoken()),
+        Ok(Err(outcome)) => outcome,
+        Err(_) => Outcome::Failed(anyhow!("the speech engine crashed on this sentence")),
     }
 }
 
@@ -244,19 +280,19 @@ pub fn speak(
                 let speed = text::speed(voice.speed, req.rate.saturating_add(*rate));
                 let gain = (req.volume.min(100) * (*volume).min(100)) as f32 / 10_000.0;
                 for sentence in text::sentences(text, *src_offset, *lang_id, &voice.latin_lang) {
-                    let audio = match synthesize(synth, voice, &sentence, speed, listening) {
-                        Spoken::Audio(audio) => audio,
-                        Spoken::Gone => return Err(io::ErrorKind::BrokenPipe.into()),
-                        Spoken::Unready(e) => return report(&mut writer, &e),
+                    let (audio, said) = match synthesize(synth, voice, &sentence, speed, listening) {
+                        Outcome::Audio(audio, said) => (audio, said),
+                        Outcome::Gone => return Err(io::ErrorKind::BrokenPipe.into()),
+                        Outcome::Unready(e) => return report(&mut writer, &e),
                         // A line the engine cannot read must not end the reading.
-                        Spoken::Failed(e) => {
+                        Outcome::Failed(e) => {
                             eprintln!("skipped a sentence: {e:#}");
                             failure = Some(e);
                             continue;
                         }
                     };
                     spoken += 1;
-                    let starts = text::word_starts(&sentence.words, audio.len());
+                    let starts = text::word_starts(&sentence.words, &said, audio.len());
                     for (word, start) in sentence.words.iter().zip(starts) {
                         (writer.out)(Reply::Word {
                             src_offset: word.src_offset,

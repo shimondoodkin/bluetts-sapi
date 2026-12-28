@@ -1,5 +1,6 @@
 [workspace]
 resolver = "3"
+exclude = ["vendor/blue-rs"]
 members = ["crates/host", "crates/protocol", "crates/sapi-dll", "crates/voices"]
 
 [workspace.package]
@@ -8,3 +9,8 @@ version = "0.1.0"
 
 [profile.release]
 lto = "thin"
+
+# blue-rs with one addition: it hands back the step model's attention, which
+# tells when each word is said. See vendor/blue-rs/PATCHED.md.
+[patch."https://github.com/maxmelichov/MamboTTS"]
+blue-rs = { path = "vendor/blue-rs" }

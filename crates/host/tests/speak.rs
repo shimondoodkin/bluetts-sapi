@@ -114,6 +114,20 @@ fn a_panicking_synth_becomes_an_error_reply_and_stays_usable() {
 }
 
 #[test]
+fn word_events_come_where_the_words_are_said() {
+    let synth = Mutex::new(FakeSynth { said: vec![(0, 3), (900, 3), (1000, 5)], ..FakeSynth::new() });
+    let replies = run(&synth, request(vec![text("one two three")]));
+    let at: Vec<u64> = replies
+        .iter()
+        .filter_map(|r| match r {
+            Reply::Word { byte_offset, .. } => Some(*byte_offset),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(at, [0, 1800, 2000]);
+}
+
+#[test]
 fn a_sentence_stops_at_the_next_chunk_once_nobody_listens() {
     let synth = Mutex::new(FakeSynth { chunks: 10, ..FakeSynth::new() });
     let req = request(vec![text("one two three")]);

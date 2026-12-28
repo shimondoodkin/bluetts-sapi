@@ -19,6 +19,8 @@ pub struct FakeSynth {
     pub refuses: Option<&'static str>,
     /// Text starting "long" takes this many chunks, each this slow.
     pub long: usize,
+    /// Where the words were said: (sample, letters).
+    pub said: Vec<(usize, u32)>,
 }
 
 impl FakeSynth {
@@ -28,6 +30,10 @@ impl FakeSynth {
 }
 
 impl Synth for FakeSynth {
+    fn spoken(&mut self) -> Vec<bluetts_host::align::Spoken> {
+        self.said.iter().map(|&(start, letters)| bluetts_host::align::Spoken { start, letters }).collect()
+    }
+
     fn synth(
         &mut self,
         text: &str,
