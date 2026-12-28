@@ -23,6 +23,11 @@ const RATE: u64 = 44_100;
 const AUDIO_PIECE: usize = 8_820;
 
 pub trait Synth: Send {
+    /// Loads whatever is needed. An error here fails every sentence.
+    fn ready(&mut self) -> anyhow::Result<()> {
+        Ok(())
+    }
+
     fn synth(
         &mut self,
         text: &str,
@@ -108,6 +113,10 @@ impl LazySynth {
 }
 
 impl Synth for LazySynth {
+    fn ready(&mut self) -> anyhow::Result<()> {
+        self.load().map(|_| ())
+    }
+
     fn synth(
         &mut self,
         text: &str,
@@ -166,35 +175,62 @@ impl Writer<'_> {
     }
 }
 
+enum Spoken {
+    Audio(Vec<f32>),
+    /// The program stopped listening.
+    Gone,
+    /// The engine cannot speak at all.
+    Unready(anyhow::Error),
+    /// This sentence cannot be spoken.
+    Failed(anyhow::Error),
+}
+
 fn synthesize(
     synth: &Mutex<dyn Synth>,
     voice: &Voice,
     sentence: &Sentence,
     speed: f64,
-) -> anyhow::Result<Vec<f32>> {
+    listening: &dyn Fn() -> bool,
+) -> Spoken {
     // One sentence per turn: programs speaking at once alternate.
     let _turn = Turn::take(std::ptr::from_ref(synth).cast::<u8>() as usize);
     let mut synth = synth.lock().unwrap_or_else(PoisonError::into_inner);
     let mut audio = Vec::new();
-    catch_unwind(AssertUnwindSafe(|| {
-        synth.synth(&sentence.text, sentence.lang, voice, speed, &mut |chunk| {
-            audio.extend_from_slice(chunk);
-            Ok(())
-        })
-    }))
-    .map_err(|_| anyhow!("the speech engine crashed on this sentence"))??;
-    Ok(audio)
+    let mut gone = false;
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        if let Err(e) = synth.ready() {
+            return Err(Spoken::Unready(e));
+        }
+        synth
+            .synth(&sentence.text, sentence.lang, voice, speed, &mut |chunk| {
+                audio.extend_from_slice(chunk);
+                gone = !listening();
+                anyhow::ensure!(!gone, "cancelled");
+                Ok(())
+            })
+            .map_err(Spoken::Failed)
+    }));
+    match result {
+        _ if gone => Spoken::Gone,
+        Ok(Ok(())) => Spoken::Audio(audio),
+        Ok(Err(spoken)) => spoken,
+        Err(_) => Spoken::Failed(anyhow!("the speech engine crashed on this sentence")),
+    }
 }
 
 /// Sends a request's audio and events to `out`, ending with `Done` or `Error`.
-/// Fails only when `out` does: the program has stopped listening.
+/// Fails only when the program has stopped listening: `out` failed, or
+/// `listening` said so between two chunks of a sentence.
 pub fn speak(
     synth: &Mutex<dyn Synth>,
     voice: &Voice,
     req: &SpeakRequest,
+    listening: &dyn Fn() -> bool,
     out: &mut dyn FnMut(Reply) -> io::Result<()>,
 ) -> io::Result<()> {
     let mut writer = Writer { out, bytes: 0 };
+    let mut spoken = 0;
+    let mut failure = None;
     for fragment in &req.fragments {
         match fragment {
             Fragment::Bookmark { name } => {
@@ -208,10 +244,18 @@ pub fn speak(
                 let speed = text::speed(voice.speed, req.rate.saturating_add(*rate));
                 let gain = (req.volume.min(100) * (*volume).min(100)) as f32 / 10_000.0;
                 for sentence in text::sentences(text, *src_offset, *lang_id, &voice.latin_lang) {
-                    let audio = match synthesize(synth, voice, &sentence, speed) {
-                        Ok(audio) => audio,
-                        Err(e) => return (writer.out)(Reply::Error(format!("{e:#}"))),
+                    let audio = match synthesize(synth, voice, &sentence, speed, listening) {
+                        Spoken::Audio(audio) => audio,
+                        Spoken::Gone => return Err(io::ErrorKind::BrokenPipe.into()),
+                        Spoken::Unready(e) => return report(&mut writer, &e),
+                        // A line the engine cannot read must not end the reading.
+                        Spoken::Failed(e) => {
+                            eprintln!("skipped a sentence: {e:#}");
+                            failure = Some(e);
+                            continue;
+                        }
                     };
+                    spoken += 1;
                     let starts = text::word_starts(&sentence.words, audio.len());
                     for (word, start) in sentence.words.iter().zip(starts) {
                         (writer.out)(Reply::Word {
@@ -229,5 +273,13 @@ pub fn speak(
             }
         }
     }
-    (writer.out)(Reply::Done)
+    match failure {
+        Some(e) if spoken == 0 => report(&mut writer, &e),
+        _ => (writer.out)(Reply::Done),
+    }
+}
+
+fn report(writer: &mut Writer<'_>, error: &anyhow::Error) -> io::Result<()> {
+    eprintln!("cannot speak: {error:#}");
+    (writer.out)(Reply::Error(format!("{error:#}")))
 }

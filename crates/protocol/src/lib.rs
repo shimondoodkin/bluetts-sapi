@@ -123,6 +123,43 @@ pub fn pipe_name() -> String {
         .unwrap_or_else(|_| format!(r"\\.\pipe\bluetts-{}", user_sid().unwrap_or_else(|_| "user".into())))
 }
 
+fn override_if(name: &str, elevated: bool) -> Option<std::ffi::OsString> {
+    std::env::var_os(name).filter(|_| !elevated)
+}
+
+/// An environment variable naming code to run. Ignored in an elevated process:
+/// any ordinary program can set the user's environment.
+#[cfg(windows)]
+pub fn trusted_override(name: &str) -> Option<std::ffi::OsString> {
+    override_if(name, is_elevated())
+}
+
+/// Whether this process runs as administrator; true when that cannot be told.
+#[cfg(windows)]
+fn is_elevated() -> bool {
+    use windows::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows::Win32::Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation};
+    use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+
+    unsafe {
+        let mut token = HANDLE::default();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).is_err() {
+            return true;
+        }
+        let mut elevation = TOKEN_ELEVATION::default();
+        let mut length = 0;
+        let got = GetTokenInformation(
+            token,
+            TokenElevation,
+            Some((&raw mut elevation).cast()),
+            size_of::<TOKEN_ELEVATION>() as u32,
+            &mut length,
+        );
+        let _ = CloseHandle(token);
+        got.is_err() || elevation.TokenIsElevated != 0
+    }
+}
+
 /// The security identifier of the user this process runs as.
 #[cfg(windows)]
 pub fn user_sid() -> windows::core::Result<String> {
@@ -218,6 +255,12 @@ mod tests {
         bytes.pop();
         let e = read_frame::<Reply>(&mut Cursor::new(bytes)).unwrap_err();
         assert_eq!(e.kind(), ErrorKind::UnexpectedEof);
+    }
+
+    #[test]
+    fn environment_overrides_are_ignored_when_elevated() {
+        assert!(override_if("PATH", false).is_some());
+        assert!(override_if("PATH", true).is_none());
     }
 
     #[test]

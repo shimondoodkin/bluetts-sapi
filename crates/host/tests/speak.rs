@@ -8,7 +8,7 @@ use common::{FakeSynth, request, text, voice};
 
 fn run(synth: &Mutex<FakeSynth>, req: SpeakRequest) -> Vec<Reply> {
     let mut replies = Vec::new();
-    speak(synth, &voice("noa"), &req, &mut |r| {
+    speak(synth, &voice("noa"), &req, &|| true, &mut |r| {
         replies.push(r);
         Ok(())
     })
@@ -88,7 +88,7 @@ fn failing_out_stops_after_current_chunk() {
     let synth = Mutex::new(FakeSynth::new());
     let req = request(vec![text("a b c. d e f. g h i. j k l. m n o.")]);
     let mut sent = 0;
-    let result = speak(&synth, &voice("noa"), &req, &mut |_| {
+    let result = speak(&synth, &voice("noa"), &req, &|| true, &mut |_| {
         sent += 1;
         Err(io::Error::from(io::ErrorKind::BrokenPipe))
     });
@@ -111,6 +111,41 @@ fn a_panicking_synth_becomes_an_error_reply_and_stays_usable() {
     assert!(matches!(&replies[..], [Reply::Error(_)]), "{replies:?}");
     synth.lock().unwrap_or_else(|e| e.into_inner()).panic = false;
     assert_eq!(run(&synth, request(vec![text("one two three")])).last(), Some(&Reply::Done));
+}
+
+#[test]
+fn a_sentence_stops_at_the_next_chunk_once_nobody_listens() {
+    let synth = Mutex::new(FakeSynth { chunks: 10, ..FakeSynth::new() });
+    let req = request(vec![text("one two three")]);
+    let result = speak(&synth, &voice("noa"), &req, &|| false, &mut |_| Ok(()));
+    assert_eq!(result.unwrap_err().kind(), io::ErrorKind::BrokenPipe);
+    assert_eq!(synth.lock().unwrap().made, 1);
+}
+
+#[test]
+fn a_sentence_that_cannot_be_spoken_is_skipped() {
+    let synth = Mutex::new(FakeSynth { refuses: Some("bad"), ..FakeSynth::new() });
+    let replies = run(&synth, request(vec![text("one two three. a bad line. four five six.")]));
+    assert_eq!(replies.last(), Some(&Reply::Done));
+    assert_eq!(pcm(&replies).len(), 100 * ("one two three.".len() + "four five six.".len()));
+}
+
+#[test]
+fn an_engine_that_cannot_load_is_tried_once() {
+    let tries = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = tries.clone();
+    let lazy = Mutex::new(bluetts_host::speak::LazySynth::new(move || {
+        counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        anyhow::bail!("models are missing")
+    }));
+    let mut replies = Vec::new();
+    speak(&lazy, &voice("noa"), &request(vec![text("a b c. d e f. g h i.")]), &|| true, &mut |r| {
+        replies.push(r);
+        Ok(())
+    })
+    .unwrap();
+    assert!(matches!(&replies[..], [Reply::Error(_)]), "{replies:?}");
+    assert_eq!(tries.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
 
 #[test]

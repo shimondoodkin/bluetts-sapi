@@ -10,8 +10,14 @@ use std::{
     time::{Duration, Instant},
 };
 
-use bluetts_protocol::{Reply, Request, SpeakRequest, VERSION, pipe_name, read_frame, write_frame};
-use windows::Win32::Foundation::{CloseHandle, HANDLE};
+use bluetts_protocol::{
+    Reply, Request, SpeakRequest, VERSION, pipe_name, read_frame, user_sid, write_frame,
+};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, HLOCAL, LocalFree};
+use windows::Win32::Security::Authorization::{
+    ConvertSidToStringSidW, GetSecurityInfo, SE_KERNEL_OBJECT,
+};
+use windows::Win32::Security::{OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID};
 use windows::Win32::System::Pipes::PeekNamedPipe;
 use windows::Win32::System::Threading::{
     CreateProcessW, DETACHED_PROCESS, PROCESS_INFORMATION, STARTUPINFOW,
@@ -41,7 +47,7 @@ pub struct Client {
 
 /// `BLUETTS_HOST`, else `bluetts-host.exe` beside this DLL or one folder up.
 fn helper_path() -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os("BLUETTS_HOST") {
+    if let Some(path) = bluetts_protocol::trusted_override("BLUETTS_HOST") {
         return Some(path.into());
     }
     let dll = PathBuf::from(crate::com::dll_path()?);
@@ -51,6 +57,37 @@ fn helper_path() -> Option<PathBuf> {
         .flatten()
         .map(|f| f.join("bluetts-host.exe"))
         .find(|p| p.is_file())
+}
+
+/// The pipe's name can be guessed, so another account could create it first
+/// and receive everything spoken. The helper makes its user the owner, which
+/// nobody else can do.
+fn check_owner(pipe: &File, sid: &str) -> io::Result<()> {
+    let mut owner = PSID::default();
+    let mut descriptor = PSECURITY_DESCRIPTOR::default();
+    let mut text = windows::core::PWSTR::null();
+    unsafe {
+        GetSecurityInfo(
+            HANDLE(pipe.as_raw_handle()),
+            SE_KERNEL_OBJECT,
+            OWNER_SECURITY_INFORMATION,
+            Some(&mut owner),
+            None,
+            None,
+            None,
+            Some(&mut descriptor),
+        )
+        .ok()
+        .map_err(io::Error::other)?;
+        let converted = ConvertSidToStringSidW(owner, &mut text);
+        let found = converted.ok().and_then(|()| text.to_string().ok());
+        LocalFree(HLOCAL(text.0.cast()));
+        LocalFree(HLOCAL(descriptor.0));
+        match found {
+            Some(found) if found == sid => Ok(()),
+            _ => Err(io::Error::new(io::ErrorKind::PermissionDenied, "the pipe belongs to another account")),
+        }
+    }
 }
 
 /// Starts the helper without handing it any of the host program's handles,
@@ -145,6 +182,7 @@ impl Client {
             .write(true)
             .security_qos_flags(SECURITY_IDENTIFICATION)
             .open(&self.name)?;
+        check_owner(&pipe, &user_sid().map_err(io::Error::other)?)?;
         write_frame(&mut pipe, &Request::Hello { version: VERSION, voice_id: self.voice_id.clone() })?;
         Ok(pipe)
     }
@@ -353,6 +391,16 @@ mod tests {
         });
         let e = client(&name).speak(&request(), &Recorder::default()).unwrap_err();
         assert!(e.to_string().contains("no models"));
+    }
+
+    #[test]
+    fn a_pipe_owned_by_someone_else_is_refused() {
+        let name = pipe("owner");
+        let _server = instance(&name);
+        let client = OpenOptions::new().read(true).write(true).open(&name).unwrap();
+        check_owner(&client, &bluetts_protocol::user_sid().unwrap()).unwrap();
+        let e = check_owner(&client, "S-1-5-18").unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::PermissionDenied);
     }
 
     #[test]

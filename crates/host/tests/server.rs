@@ -116,6 +116,22 @@ fn dropping_a_client_mid_speech_frees_the_engine() {
 }
 
 #[test]
+fn a_dropped_client_stops_in_the_middle_of_a_sentence() {
+    let name = pipe("midsentence");
+    let synth = Arc::new(Mutex::new(FakeSynth { long: 100, ..FakeSynth::new() }));
+    start(&name, synth.clone());
+    let mut a = connect(&name, "noa", VERSION);
+    speak(&mut a, "long one two three");
+    thread::sleep(Duration::from_millis(200));
+    drop(a);
+    let mut b = connect(&name, "adam", VERSION);
+    let asked = Instant::now();
+    speak(&mut b, "one two three");
+    assert_eq!(drain(&mut b).1, Reply::Done);
+    assert!(asked.elapsed() < Duration::from_millis(900), "{:?}", asked.elapsed());
+}
+
+#[test]
 fn exits_after_wait_with_no_clients() {
     let name = pipe("exit");
     let (tx, rx) = mpsc::channel();

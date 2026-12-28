@@ -23,7 +23,7 @@ use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
 use windows::Win32::Storage::FileSystem::{FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX};
 use windows::Win32::System::Pipes::{
     ConnectNamedPipe, CreateNamedPipeW, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE,
-    PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
+    PIPE_UNLIMITED_INSTANCES, PIPE_WAIT, PeekNamedPipe,
 };
 use windows::core::HSTRING;
 
@@ -41,7 +41,9 @@ fn lock<T: ?Sized>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 /// One instance of the pipe, open to this user only. The medium integrity label
 /// lets ordinary programs reach a helper that was started as administrator.
 fn instance(name: &str, first: bool) -> anyhow::Result<File> {
-    let sddl = HSTRING::from(format!("D:P(A;;GA;;;{})S:(ML;;NW;;;ME)", user_sid()?));
+    // The owner is set so that programs can tell this pipe is their user's.
+    let sid = user_sid()?;
+    let sddl = HSTRING::from(format!("O:{sid}D:P(A;;GA;;;{sid})S:(ML;;NW;;;ME)"));
     let mode = if first { PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE } else { PIPE_ACCESS_DUPLEX };
     unsafe {
         let mut descriptor = PSECURITY_DESCRIPTOR::default();
@@ -80,6 +82,12 @@ fn accept(pipe: &File) -> io::Result<()> {
     }
 }
 
+fn connected(pipe: &File) -> bool {
+    use std::os::windows::io::AsRawHandle;
+    let handle = windows::Win32::Foundation::HANDLE(pipe.as_raw_handle());
+    unsafe { PeekNamedPipe(handle, None, 0, None, None, None) }.is_ok()
+}
+
 /// Counts a connected program until dropped, even if its thread panics.
 struct Program(Shared);
 impl Drop for Program {
@@ -116,7 +124,12 @@ fn converse(mut pipe: File, synth: &Mutex<dyn Synth>, lifetime: &Shared) -> io::
                 };
                 lock(lifetime).busy();
                 let _busy = Busy(lifetime.clone());
-                speak(synth, &voice, &request, &mut |reply| write_frame(&mut pipe, &reply))?;
+                // A program sends nothing while it is spoken to, so a peek only
+                // fails once it has closed the pipe: that is how it aborts.
+                let watch = pipe.try_clone()?;
+                speak(synth, &voice, &request, &|| connected(&watch), &mut |reply| {
+                    write_frame(&mut pipe, &reply)
+                })?;
             }
         }
     }

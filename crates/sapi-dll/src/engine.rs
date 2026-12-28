@@ -15,7 +15,7 @@ use windows::Win32::Media::Speech::{
     ISpObjectToken, ISpObjectWithToken, ISpObjectWithToken_Impl, ISpTTSEngine, ISpTTSEngine_Impl,
     ISpTTSEngineSite, SPEI_TTS_BOOKMARK, SPEI_WORD_BOUNDARY, SPET_LPARAM_IS_STRING,
     SPET_LPARAM_IS_UNDEFINED, SPEVENT, SPVA_Bookmark, SPVA_Pronounce, SPVA_Silence, SPVA_Speak,
-    SPVA_SpellOut, SPVES_ABORT, SPVTEXTFRAG,
+    SPVA_SpellOut, SPVES_ABORT, SPVES_SKIP, SPVTEXTFRAG,
 };
 use windows::Win32::System::Com::{CoTaskMemAlloc, CoTaskMemFree};
 use windows::core::{GUID, Result, implement};
@@ -98,7 +98,18 @@ struct Output<'a>(&'a ISpTTSEngineSite);
 
 impl Site for Output<'_> {
     fn aborted(&self) -> bool {
-        unsafe { self.0.GetActions() & SPVES_ABORT.0 as u32 != 0 }
+        let actions = unsafe { self.0.GetActions() };
+        if actions & SPVES_SKIP.0 as u32 != 0 {
+            // The program waits for an answer. Skipping is not done yet, so
+            // the answer is that nothing was skipped.
+            let (mut kind, mut items) = (Default::default(), 0);
+            unsafe {
+                if self.0.GetSkipInfo(&mut kind, &mut items).is_ok() {
+                    let _ = self.0.CompleteSkip(0);
+                }
+            }
+        }
+        actions & SPVES_ABORT.0 as u32 != 0
     }
 
     fn write(&self, pcm: &[u8]) -> io::Result<()> {
@@ -238,6 +249,9 @@ impl ISpTTSEngine_Impl for Engine_Impl {
 mod tests {
     use super::*;
     use bluetts_protocol::{Fragment, Reply};
+    use windows::Win32::Media::Speech::{
+        ISpEventSink_Impl, ISpTTSEngineSite_Impl, SPVES_SKIP, SPVSKIPTYPE, SPVST_SENTENCE,
+    };
     use windows::Win32::Media::Speech::{SPVA_Bookmark, SPVA_Section, SPVA_Silence, SPVA_Speak, SPVACTIONS};
 
     fn frag(action: SPVACTIONS, text: &[u16], offset: u32) -> SPVTEXTFRAG {
@@ -275,6 +289,53 @@ mod tests {
                 Fragment::Silence { ms: 250 },
             ]
         );
+    }
+
+    /// A site that asks to skip until it is answered.
+    #[implement(ISpTTSEngineSite)]
+    struct Skipping(std::rc::Rc<std::cell::Cell<i32>>);
+
+    impl ISpEventSink_Impl for Skipping_Impl {
+        fn AddEvents(&self, _: *const SPEVENT, _: u32) -> Result<()> {
+            Ok(())
+        }
+        fn GetEventInterest(&self, _: *mut u64) -> Result<()> {
+            Ok(())
+        }
+    }
+
+    impl ISpTTSEngineSite_Impl for Skipping_Impl {
+        fn GetActions(&self) -> u32 {
+            if self.0.get() < 0 { SPVES_SKIP.0 as u32 } else { 0 }
+        }
+        fn Write(&self, _: *const std::ffi::c_void, n: u32) -> Result<u32> {
+            Ok(n)
+        }
+        fn GetRate(&self) -> Result<i32> {
+            Ok(0)
+        }
+        fn GetVolume(&self) -> Result<u16> {
+            Ok(100)
+        }
+        fn GetSkipInfo(&self, kind: *mut SPVSKIPTYPE, items: *mut i32) -> Result<()> {
+            unsafe {
+                *kind = SPVST_SENTENCE;
+                *items = 3;
+            }
+            Ok(())
+        }
+        fn CompleteSkip(&self, skipped: i32) -> Result<()> {
+            self.0.set(skipped);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_skip_request_is_answered_so_the_program_is_not_left_waiting() {
+        let answer = std::rc::Rc::new(std::cell::Cell::new(-1));
+        let site: ISpTTSEngineSite = Skipping(answer.clone()).into();
+        assert!(!Output(&site).aborted());
+        assert_eq!(answer.get(), 0, "nothing skipped, but answered");
     }
 
     #[test]

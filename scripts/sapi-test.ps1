@@ -1,11 +1,11 @@
 # Checks the voices through SAPI, as a program sees them. Run it with both
 # 64-bit and 32-bit PowerShell.
 #   List       the voices a program is offered (needs scripts\register.ps1)
-#   Speak, Events, Cancel, TwoVoices, or All (= those four)
+#   Speak, Events, Cancel, Skip, TwoVoices, or All (= those five)
 # -Local registers the DLL for this user only, for the test, so no
 # administrator is needed; it uses dev\models and its own helper and pipe.
 param(
-    [ValidateSet('List', 'Speak', 'Events', 'Cancel', 'TwoVoices', 'All')] [string]$Action = 'List',
+    [ValidateSet('List', 'Speak', 'Events', 'Cancel', 'Skip', 'TwoVoices', 'All')] [string]$Action = 'List',
     [switch]$Local,
     [string]$Tag = 'main'
 )
@@ -126,6 +126,21 @@ function Test-Cancel {
     'cancel: the next request finished {0:N1} s after the purge' -f $watch.Elapsed.TotalSeconds
 }
 
+# A program that asks to skip waits for the engine to answer.
+function Test-Skip {
+    $sapi, $stream = New-Voice 'noa' (Join-Path $out 'skip.wav')
+    $null = $sapi.Speak('This is a sentence that takes a moment. ' * 60, 1)
+    Start-Sleep -Seconds 2
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    $null = $sapi.Skip('Sentence', 1)
+    $seconds = $watch.Elapsed.TotalSeconds
+    $null = $sapi.Speak('', 3)
+    $null = $sapi.WaitUntilDone(10000)
+    $stream.Close()
+    if ($seconds -gt 3) { throw "Skip did not return for $seconds s" }
+    'skip: answered in {0:N2} s' -f $seconds
+}
+
 function Test-TwoVoices {
     $shell = (Get-Process -Id $PID).Path
     $runs = 'first', 'second' | ForEach-Object {
@@ -146,7 +161,7 @@ function Test-TwoVoices {
 $register = $Local -and $Tag -eq 'main'
 try {
     if ($register) { Register-Local }
-    $actions = if ($Action -eq 'All') { 'Speak', 'Events', 'Cancel', 'TwoVoices' } else { $Action }
+    $actions = if ($Action -eq 'All') { 'Speak', 'Events', 'Cancel', 'Skip', 'TwoVoices' } else { $Action }
     foreach ($one in $actions) {
         & "Test-$one"
         "PASS ($bits-bit): $one"

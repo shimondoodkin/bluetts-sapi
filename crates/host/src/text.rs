@@ -43,22 +43,53 @@ fn segments(text: &str) -> Vec<(usize, usize)> {
     out
 }
 
-fn words(text: &str, at: usize, end: usize, src_offset: u32) -> Vec<Word> {
+/// Longest sentence spoken in one go, in characters. A longer one is cut, so
+/// that it starts soon and can be cancelled.
+const LONGEST: usize = 300;
+
+/// Every word of the text with the byte it starts at, in order.
+fn words(text: &str, src_offset: u32) -> Vec<(usize, Word)> {
     let utf16 = |s: &str| s.encode_utf16().count() as u32;
     let mut out = Vec::new();
-    for token in text[at..end].split_whitespace() {
+    // UTF-16 units before byte `counted`, carried along: recounting from the
+    // start for each word would make a long document take minutes.
+    let (mut counted, mut units) = (0, src_offset);
+    for token in text.split_whitespace() {
         let core = token.trim_matches(|c| !in_word(c));
         if core.is_empty() {
             continue;
         }
         let byte = core.as_ptr() as usize - text.as_ptr() as usize;
-        out.push(Word {
-            src_offset: src_offset + utf16(&text[..byte]),
+        units += utf16(&text[counted..byte]);
+        counted = byte;
+        let word = Word {
+            src_offset: units,
             len: utf16(core),
             weight: core.chars().filter(|c| c.is_alphanumeric()).count().max(1) as u32,
-        });
+        };
+        out.push((byte, word));
     }
     out
+}
+
+fn words_in(words: &[(usize, Word)], from: usize, to: usize) -> &[(usize, Word)] {
+    let first = words.partition_point(|w| w.0 < from);
+    &words[first..first + words[first..].partition_point(|w| w.0 < to)]
+}
+
+/// Where to end the first part of a range that is too long: after the last
+/// clause mark that fits, else at the last space, else mid word.
+fn cut(text: &str, from: usize, to: usize) -> Option<usize> {
+    let limit = from + text[from..to].char_indices().nth(LONGEST)?.0;
+    let head = &text[from..limit];
+    let clause = head
+        .char_indices()
+        .zip(head.chars().skip(1))
+        .filter(|((_, c), next)| matches!(c, ',' | ':' | '–' | '—') && next.is_whitespace())
+        .last()
+        .map(|((i, c), _)| i + c.len_utf8());
+    let space = head.rfind(char::is_whitespace);
+    Some(clause.or(space).filter(|&i| i > 0).map_or(limit, |i| from + i))
 }
 
 fn known(lang: &str) -> Option<&'static str> {
@@ -90,13 +121,14 @@ fn language(text: &str, lang_id: u16, latin_lang: &str) -> &'static str {
 /// The sentences of one text fragment. A sentence under three words joins the
 /// next one, or the previous one when it is last.
 pub fn sentences(text: &str, src_offset: u32, lang_id: u16, latin_lang: &str) -> Vec<Sentence> {
+    let words = words(text, src_offset);
     let mut ranges: Vec<(usize, usize)> = Vec::new();
     let mut pending: Option<usize> = None;
     let mut end = 0;
     for (from, to) in segments(text) {
         let start = *pending.get_or_insert(from);
         end = to;
-        if words(text, start, to, src_offset).len() >= 3 {
+        if words_in(&words, start, to).len() >= 3 {
             ranges.push((start, to));
             pending = None;
         }
@@ -107,18 +139,22 @@ pub fn sentences(text: &str, src_offset: u32, lang_id: u16, latin_lang: &str) ->
             None => ranges.push((start, end)),
         }
     }
-    ranges
-        .into_iter()
-        .filter_map(|(from, to)| {
-            let words = words(text, from, to, src_offset);
-            let text = text[from..to].trim();
-            (!words.is_empty()).then(|| Sentence {
-                text: text.to_string(),
-                words,
-                lang: language(text, lang_id, latin_lang),
-            })
-        })
-        .collect()
+    let mut out = Vec::new();
+    for (mut from, to) in ranges {
+        while from < to {
+            let at = cut(text, from, to).unwrap_or(to);
+            let part = text[from..at].trim();
+            if part.contains(|c: char| c.is_alphanumeric()) {
+                out.push(Sentence {
+                    text: part.to_string(),
+                    words: words_in(&words, from, at).iter().map(|w| w.1).collect(),
+                    lang: language(part, lang_id, latin_lang),
+                });
+            }
+            from = at;
+        }
+    }
+    out
 }
 
 /// The sample each word starts at, sharing the audio by word length.
@@ -196,6 +232,32 @@ mod tests {
         let s = split(text);
         let expected: Vec<u32> = text.split(' ').map(|w| w.encode_utf16().count() as u32).collect();
         assert_eq!(s[0].words.iter().map(|w| w.len).collect::<Vec<_>>(), expected);
+    }
+
+    #[test]
+    fn a_very_long_sentence_is_cut() {
+        for text in ["word, ".repeat(300), "word ".repeat(300)] {
+            let s = split(&text);
+            assert!(s.iter().all(|s| s.text.chars().count() <= 300), "too long");
+            let words: Vec<_> = s.iter().flat_map(|s| &s.words).collect();
+            assert_eq!(words.len(), 300);
+            let units: Vec<u16> = text.encode_utf16().collect();
+            for w in words {
+                let at = w.src_offset as usize;
+                assert_eq!(String::from_utf16_lossy(&units[at..at + w.len as usize]), "word");
+            }
+        }
+        // With nowhere to cut, it is still cut.
+        assert!(split(&"a".repeat(1000)).iter().all(|s| s.text.len() <= 300));
+    }
+
+    #[test]
+    fn a_whole_document_is_planned_quickly() {
+        for document in ["This is a line.\n".repeat(25_000), "...\n".repeat(100_000)] {
+            let started = std::time::Instant::now();
+            split(&document);
+            assert!(started.elapsed().as_secs() < 3, "{:?}", started.elapsed());
+        }
     }
 
     #[test]

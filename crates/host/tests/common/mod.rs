@@ -12,6 +12,13 @@ pub struct FakeSynth {
     pub fail: Option<&'static str>,
     pub panic: bool,
     pub delay: std::time::Duration,
+    /// Chunks per sentence (0 means 1), and how many were made in all.
+    pub chunks: usize,
+    pub made: usize,
+    /// Text that cannot be spoken.
+    pub refuses: Option<&'static str>,
+    /// Text starting "long" takes this many chunks, each this slow.
+    pub long: usize,
 }
 
 impl FakeSynth {
@@ -35,7 +42,18 @@ impl Synth for FakeSynth {
         if let Some(message) = self.fail {
             anyhow::bail!(message);
         }
-        on_chunk(&vec![self.level; 100 * text.chars().count()])
+        if let Some(word) = self.refuses {
+            anyhow::ensure!(!text.contains(word), "no phonemes");
+        }
+        let long = if text.starts_with("long") { self.long } else { 0 };
+        for _ in 0..long.max(self.chunks).max(1) {
+            if long > 0 {
+                std::thread::sleep(std::time::Duration::from_millis(40));
+            }
+            self.made += 1;
+            on_chunk(&vec![self.level; 100 * text.chars().count()])?;
+        }
+        Ok(())
     }
 }
 

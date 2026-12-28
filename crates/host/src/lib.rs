@@ -22,7 +22,7 @@ pub fn init_ort() -> Result<()> {
     static RESULT: OnceLock<Result<(), String>> = OnceLock::new();
     RESULT
         .get_or_init(|| {
-            let path = match std::env::var_os("BLUETTS_ORT_DLL") {
+            let path = match bluetts_protocol::trusted_override("BLUETTS_ORT_DLL") {
                 Some(p) => PathBuf::from(p),
                 None => std::env::current_exe()
                     .map_err(|e| e.to_string())?
