@@ -9,8 +9,8 @@ use std::{
 use anyhow::{Context, Result, bail};
 use bluetts_voices::write_whole;
 
-/// The model reads about nine seconds, and needs a few to work with.
-const SHORTEST: f32 = 3.0;
+/// The model reads up to nine seconds; a few words make a voice, if a rougher one.
+const SHORTEST: f32 = 1.5;
 /// The level of a stretch of sound above which someone is speaking.
 const SPEECH: f32 = 0.01;
 

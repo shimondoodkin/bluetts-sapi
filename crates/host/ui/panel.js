@@ -163,7 +163,9 @@ function cancelTake() {
 
 function script() {
   const sentences = TEXTS[$("script-language").value][1][$("script-number").value];
-  $("script").textContent = sentences.slice(0, Number($("script-length").value)).join(" ");
+  const length = Number($("script-length").value);
+  // A few words stand alone; the sentences start afresh.
+  $("script").textContent = sentences.slice(length > 1 ? 1 : 0, length).join(" ");
 }
 $("script-language").append(...Object.entries(TEXTS).map(([value, [textContent]]) =>
   make("option", { value, textContent })));
