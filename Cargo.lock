@@ -158,6 +158,8 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "blue-rs",
+ "bluetts-protocol",
+ "bluetts-voices",
  "ort",
 ]
 

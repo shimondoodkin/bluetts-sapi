@@ -1,5 +1,6 @@
 //! The BlueTTS helper: loads the models and speaks.
 
+pub mod speak;
 pub mod text;
 
 use std::{
