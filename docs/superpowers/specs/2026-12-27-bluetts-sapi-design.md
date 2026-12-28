@@ -118,6 +118,9 @@ optional override on each voice.
   installer carries the DirectML build only.
 - Each runtime installs into its own folder (`runtimes\cuda`, `runtimes\openvino`) and no longer
   overwrites the default `onnxruntime.dll`, so several can be installed at once.
+  Each worker process loads the runtime of its own folder. If that cannot be made to work,
+  falling back to the old way (a runtime installer replaces `onnxruntime.dll`, one extra runtime
+  at a time) is acceptable.
 - The panel shows which runtimes are installed. For a missing one it links to the download, and
   for CUDA it says which NVIDIA libraries are missing. The same `blue-rs` change covers all of
   them. CUDA and OpenVINO are not yet measured.
