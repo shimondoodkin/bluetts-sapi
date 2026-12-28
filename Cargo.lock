@@ -160,7 +160,10 @@ dependencies = [
  "bluetts-protocol",
  "bluetts-voices",
  "ort",
+ "serde",
+ "serde_json",
  "windows 0.58.0",
+ "windows-registry",
 ]
 
 [[package]]

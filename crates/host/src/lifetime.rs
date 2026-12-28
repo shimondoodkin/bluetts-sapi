@@ -39,6 +39,11 @@ impl Lifetime {
         self.quiet_since = now;
     }
 
+    /// The user changed the settings; time already quiet counts.
+    pub fn set_waits(&mut self, waits: Waits) {
+        self.waits = waits;
+    }
+
     /// Speech, the settings window or a download started; `idle` ends it.
     pub fn busy(&mut self) {
         self.jobs += 1;
@@ -112,6 +117,15 @@ mod tests {
         l.disconnected(at(t, 10));
         assert!(!l.should_exit(at(t, 200)));
         assert!(l.should_exit(at(t, 610)));
+    }
+
+    #[test]
+    fn shorter_waits_apply_at_once() {
+        let t = Instant::now();
+        let mut l = Lifetime::new(Waits::default(), t);
+        assert!(!l.should_exit(at(t, 60)));
+        l.set_waits(Waits { unused: Some(Duration::from_secs(30)), silent: None });
+        assert!(l.should_exit(at(t, 60)));
     }
 
     #[test]

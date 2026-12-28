@@ -3,6 +3,7 @@
 pub mod align;
 pub mod lifetime;
 pub mod server;
+pub mod settings;
 pub mod speak;
 pub mod text;
 
