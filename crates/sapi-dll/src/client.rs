@@ -1,0 +1,363 @@
+//! The DLL's side of the pipe: find or start the helper, send one request,
+//! hand its replies to SAPI.
+
+use std::{
+    fs::{File, OpenOptions},
+    io,
+    os::windows::{fs::OpenOptionsExt, io::AsRawHandle},
+    path::PathBuf,
+    thread,
+    time::{Duration, Instant},
+};
+
+use bluetts_protocol::{Reply, Request, SpeakRequest, VERSION, pipe_name, read_frame, write_frame};
+use windows::Win32::Foundation::{CloseHandle, HANDLE};
+use windows::Win32::System::Pipes::PeekNamedPipe;
+use windows::Win32::System::Threading::{
+    CREATE_NO_WINDOW, CreateProcessW, PROCESS_INFORMATION, STARTUPINFOW,
+};
+use windows::core::{HSTRING, PCWSTR};
+
+/// How long to wait for a helper to appear.
+const CONNECT: Duration = Duration::from_secs(10);
+/// The longest silence from the helper, which includes loading the models.
+const REPLY: Duration = Duration::from_secs(60);
+/// Lets the pipe's owner learn who we are, never act as us.
+const SECURITY_IDENTIFICATION: u32 = 1 << 16;
+
+/// Where a request's replies go.
+pub trait Site {
+    fn aborted(&self) -> bool;
+    fn write(&self, pcm: &[u8]) -> io::Result<()>;
+    fn event(&self, reply: &Reply);
+}
+
+pub struct Client {
+    name: String,
+    voice_id: String,
+    helper: Option<PathBuf>,
+    pipe: Option<File>,
+}
+
+/// `BLUETTS_HOST`, else `bluetts-host.exe` beside this DLL or one folder up.
+fn helper_path() -> Option<PathBuf> {
+    if let Some(path) = std::env::var_os("BLUETTS_HOST") {
+        return Some(path.into());
+    }
+    let dll = PathBuf::from(crate::com::dll_path()?);
+    let folder = dll.parent()?;
+    [Some(folder), folder.parent()]
+        .into_iter()
+        .flatten()
+        .map(|f| f.join("bluetts-host.exe"))
+        .find(|p| p.is_file())
+}
+
+/// Starts the helper without handing it any of the host program's handles,
+/// so it cannot keep that program's files or pipes open.
+fn start(helper: &PathBuf) -> windows::core::Result<()> {
+    let startup = STARTUPINFOW { cb: size_of::<STARTUPINFOW>() as u32, ..Default::default() };
+    let mut process = PROCESS_INFORMATION::default();
+    let folder = helper.parent().map(|p| HSTRING::from(p.as_os_str()));
+    unsafe {
+        CreateProcessW(
+            &HSTRING::from(helper.as_os_str()),
+            windows::core::PWSTR::null(),
+            None,
+            None,
+            false,
+            CREATE_NO_WINDOW,
+            None,
+            folder.as_ref().map_or(PCWSTR::null(), |f| PCWSTR(f.as_ptr())),
+            &startup,
+            &mut process,
+        )?;
+        let _ = CloseHandle(process.hProcess);
+        let _ = CloseHandle(process.hThread);
+    }
+    Ok(())
+}
+
+fn broken(e: &io::Error) -> bool {
+    use io::ErrorKind::{BrokenPipe, NotConnected, UnexpectedEof, WriteZero};
+    // 109 broken pipe, 232 pipe closing, 233 nobody on the other end.
+    matches!(e.kind(), BrokenPipe | NotConnected | UnexpectedEof | WriteZero)
+        || matches!(e.raw_os_error(), Some(109 | 232 | 233))
+}
+
+/// Bytes waiting to be read; an error when the helper is gone.
+fn waiting(pipe: &File) -> io::Result<u32> {
+    let mut available = 0;
+    unsafe {
+        PeekNamedPipe(HANDLE(pipe.as_raw_handle()), None, 0, None, Some(&mut available), None)
+    }
+    .map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe))?;
+    Ok(available)
+}
+
+enum End {
+    Done,
+    Aborted,
+}
+
+fn exchange(pipe: &mut File, req: &SpeakRequest, site: &dyn Site, replied: &mut bool) -> io::Result<End> {
+    write_frame(pipe, &Request::Speak(req.clone()))?;
+    let mut heard = Instant::now();
+    loop {
+        if site.aborted() {
+            return Ok(End::Aborted);
+        }
+        if waiting(pipe)? == 0 {
+            if heard.elapsed() > REPLY {
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            thread::sleep(Duration::from_millis(5));
+            continue;
+        }
+        let reply = read_frame::<Reply>(pipe)?;
+        *replied = true;
+        heard = Instant::now();
+        match reply {
+            Reply::Audio(pcm) => site.write(&pcm)?,
+            Reply::Done => return Ok(End::Done),
+            Reply::Error(message) => return Err(io::Error::other(message)),
+            event => site.event(&event),
+        }
+    }
+}
+
+impl Client {
+    pub fn connect(voice_id: &str) -> io::Result<Client> {
+        Self::connect_to(&pipe_name(), voice_id, helper_path())
+    }
+
+    pub fn connect_to(name: &str, voice_id: &str, helper: Option<PathBuf>) -> io::Result<Client> {
+        let mut client = Client { name: name.into(), voice_id: voice_id.into(), helper, pipe: None };
+        client.pipe = Some(client.open()?);
+        Ok(client)
+    }
+
+    /// One attempt to reach a helper that is already there.
+    fn try_open(&self) -> io::Result<File> {
+        let mut pipe = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .security_qos_flags(SECURITY_IDENTIFICATION)
+            .open(&self.name)?;
+        write_frame(&mut pipe, &Request::Hello { version: VERSION, voice_id: self.voice_id.clone() })?;
+        Ok(pipe)
+    }
+
+    /// Connects, starting the helper if it is not there.
+    fn open(&self) -> io::Result<File> {
+        let deadline = Instant::now() + CONNECT;
+        let helper = self.helper.as_ref().filter(|p| p.is_file());
+        let mut started: Option<Instant> = None;
+        loop {
+            let error = match self.try_open() {
+                Ok(pipe) => return Ok(pipe),
+                Err(e) => e,
+            };
+            let absent = error.kind() == io::ErrorKind::NotFound;
+            match helper {
+                // Again each second: a start can lose to a helper that is leaving.
+                Some(path) if absent && started.is_none_or(|t| t.elapsed() > Duration::from_secs(1)) => {
+                    start(path).map_err(io::Error::other)?;
+                    started = Some(Instant::now());
+                }
+                None if absent => return Err(error),
+                _ => {}
+            }
+            if Instant::now() > deadline {
+                return Err(error);
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    pub fn speak(&mut self, req: &SpeakRequest, site: &dyn Site) -> io::Result<()> {
+        let mut retried = false;
+        loop {
+            let mut pipe = match self.pipe.take() {
+                Some(pipe) => pipe,
+                None => self.open()?,
+            };
+            let mut replied = false;
+            match exchange(&mut pipe, req, site, &mut replied) {
+                Ok(End::Done) => {
+                    self.pipe = Some(pipe);
+                    return Ok(());
+                }
+                Ok(End::Aborted) => {
+                    // Closing the pipe is what tells the helper to stop. Connect
+                    // again at once so it still counts this program.
+                    drop(pipe);
+                    self.pipe = self.try_open().ok();
+                    return Ok(());
+                }
+                Err(e) if !replied && !retried && broken(&e) => retried = true,
+                Err(e) => return Err(e),
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        cell::Cell,
+        fs::File,
+        os::windows::io::{AsRawHandle, FromRawHandle},
+        sync::Mutex,
+        thread,
+        time::{Duration, Instant},
+    };
+
+    use bluetts_protocol::{Fragment, Request, read_frame, write_frame};
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::Storage::FileSystem::PIPE_ACCESS_DUPLEX;
+    use windows::Win32::System::Pipes::{ConnectNamedPipe, CreateNamedPipeW, PIPE_TYPE_BYTE};
+    use windows::core::HSTRING;
+
+    fn pipe(test: &str) -> String {
+        format!(r"\\.\pipe\bluetts-client-{}-{test}", std::process::id())
+    }
+
+    fn instance(name: &str) -> File {
+        unsafe {
+            let handle = CreateNamedPipeW(&HSTRING::from(name), PIPE_ACCESS_DUPLEX, PIPE_TYPE_BYTE, 255, 65536, 65536, 0, None);
+            assert!(!handle.is_invalid());
+            File::from_raw_handle(handle.0)
+        }
+    }
+
+    /// Accepts a client and reads its Hello and Speak.
+    fn take(pipe: &mut File) {
+        unsafe {
+            let _ = ConnectNamedPipe(HANDLE(pipe.as_raw_handle()), None);
+        }
+        assert!(matches!(read_frame::<Request>(pipe).unwrap(), Request::Hello { .. }));
+        assert!(matches!(read_frame::<Request>(pipe).unwrap(), Request::Speak(_)));
+    }
+
+    #[derive(Default)]
+    struct Recorder {
+        audio: Mutex<Vec<u8>>,
+        events: Mutex<Vec<String>>,
+        abort_after: Cell<Option<Instant>>,
+    }
+
+    impl Site for Recorder {
+        fn aborted(&self) -> bool {
+            self.abort_after.get().is_some_and(|t| Instant::now() >= t)
+        }
+        fn write(&self, pcm: &[u8]) -> io::Result<()> {
+            self.audio.lock().unwrap().extend_from_slice(pcm);
+            Ok(())
+        }
+        fn event(&self, reply: &Reply) {
+            self.events.lock().unwrap().push(format!("{reply:?}"));
+        }
+    }
+
+    fn request() -> SpeakRequest {
+        SpeakRequest { rate: 0, volume: 100, fragments: vec![Fragment::Silence { ms: 1 }] }
+    }
+
+    fn client(name: &str) -> Client {
+        Client::connect_to(name, "noa", None).unwrap()
+    }
+
+    #[test]
+    fn audio_reaches_site_in_order() {
+        let name = pipe("order");
+        let mut server = instance(&name);
+        let serving = thread::spawn(move || {
+            take(&mut server);
+            for reply in [
+                Reply::Word { src_offset: 0, len: 3, byte_offset: 0 },
+                Reply::Audio(vec![1, 2]),
+                Reply::Audio(vec![3, 4]),
+                Reply::Bookmark { name: "7".into(), byte_offset: 4 },
+                Reply::Done,
+            ] {
+                write_frame(&mut server, &reply).unwrap();
+            }
+            server
+        });
+        let site = Recorder::default();
+        client(&name).speak(&request(), &site).unwrap();
+        serving.join().unwrap();
+        assert_eq!(*site.audio.lock().unwrap(), [1, 2, 3, 4]);
+        assert_eq!(site.events.lock().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn abort_returns_within_200ms_of_a_silent_server() {
+        let name = pipe("abort");
+        let mut server = instance(&name);
+        thread::spawn(move || {
+            take(&mut server);
+            thread::sleep(Duration::from_secs(5));
+        });
+        let site = Recorder::default();
+        let mut client = client(&name);
+        let abort_at = Instant::now() + Duration::from_millis(100);
+        site.abort_after.set(Some(abort_at));
+        client.speak(&request(), &site).unwrap();
+        assert!(abort_at.elapsed() < Duration::from_millis(200), "{:?}", abort_at.elapsed());
+    }
+
+    #[test]
+    fn server_dying_mid_reply_is_an_error() {
+        let name = pipe("dies");
+        let mut server = instance(&name);
+        thread::spawn(move || {
+            take(&mut server);
+            write_frame(&mut server, &Reply::Audio(vec![0; 10])).unwrap();
+        });
+        let site = Recorder::default();
+        assert!(client(&name).speak(&request(), &site).is_err());
+        assert_eq!(site.audio.lock().unwrap().len(), 10);
+    }
+
+    #[test]
+    fn broken_before_the_first_reply_is_retried_once() {
+        let name = pipe("retry");
+        let mut first = instance(&name);
+        let serving = thread::spawn({
+            let name = name.clone();
+            move || {
+                take(&mut first);
+                let mut second = instance(&name);
+                drop(first);
+                take(&mut second);
+                write_frame(&mut second, &Reply::Done).unwrap();
+                second
+            }
+        });
+        client(&name).speak(&request(), &Recorder::default()).unwrap();
+        serving.join().unwrap();
+    }
+
+    #[test]
+    fn an_error_reply_is_an_error_with_its_message() {
+        let name = pipe("error");
+        let mut server = instance(&name);
+        thread::spawn(move || {
+            take(&mut server);
+            write_frame(&mut server, &Reply::Error("no models".into())).unwrap();
+            thread::sleep(Duration::from_secs(1));
+        });
+        let e = client(&name).speak(&request(), &Recorder::default()).unwrap_err();
+        assert!(e.to_string().contains("no models"));
+    }
+
+    #[test]
+    fn no_helper_and_no_exe_fails_within_11s() {
+        let started = Instant::now();
+        assert!(Client::connect_to(&pipe("nobody"), "noa", None).is_err());
+        assert!(started.elapsed() < Duration::from_secs(11));
+    }
+}

@@ -5,6 +5,7 @@ use std::ffi::c_void;
 use windows::Win32::Foundation::{
     CLASS_E_CLASSNOTAVAILABLE, CLASS_E_NOAGGREGATION, E_FAIL, E_POINTER, HMODULE, S_FALSE, S_OK,
 };
+use windows::Win32::Media::Speech::ISpTTSEngine;
 use windows::Win32::System::Com::{IClassFactory, IClassFactory_Impl};
 use windows::Win32::System::LibraryLoader::{
     GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
@@ -21,10 +22,11 @@ const ENUM_CLSID_STR: &str = "2588FBFE-9930-4F34-B73F-FD2EA39FFD50";
 /// HKLM; Windows redirects it for the 32-bit DLL, so each view gets its own.
 const ENUM_KEY: &str = r"SOFTWARE\Microsoft\Speech\Voices\TokenEnums\BlueTTS";
 
+/// Makes the voice list or a voice, whichever it was built for.
 #[implement(IClassFactory)]
-struct EnumeratorFactory;
+struct Factory(GUID);
 
-impl IClassFactory_Impl for EnumeratorFactory_Impl {
+impl IClassFactory_Impl for Factory_Impl {
     fn CreateInstance(
         &self,
         outer: Option<&IUnknown>,
@@ -38,9 +40,16 @@ impl IClassFactory_Impl for EnumeratorFactory_Impl {
         if outer.is_some() {
             return Err(CLASS_E_NOAGGREGATION.into());
         }
-        let voices = std::panic::catch_unwind(crate::enumerator::voices)
-            .map_err(|_| windows::core::Error::from(E_FAIL))??;
-        unsafe { voices.query(iid, object).ok() }
+        let made = std::panic::catch_unwind(|| -> windows::core::Result<IUnknown> {
+            if self.0 == ENUM_CLSID {
+                crate::enumerator::voices()?.cast()
+            } else {
+                let engine: ISpTTSEngine = crate::engine::Engine::new().into();
+                engine.cast()
+            }
+        })
+        .map_err(|_| windows::core::Error::from(E_FAIL))??;
+        unsafe { made.query(iid, object).ok() }
     }
 
     fn LockServer(&self, _lock: windows::Win32::Foundation::BOOL) -> windows::core::Result<()> {
@@ -61,10 +70,10 @@ pub unsafe extern "system" fn DllGetClassObject(
     }
     unsafe {
         *object = std::ptr::null_mut();
-        if *clsid != ENUM_CLSID {
+        if *clsid != ENUM_CLSID && *clsid != ENGINE_CLSID {
             return CLASS_E_CLASSNOTAVAILABLE;
         }
-        let factory: IClassFactory = EnumeratorFactory.into();
+        let factory: IClassFactory = Factory(*clsid).into();
         factory.query(iid, object)
     }
 }
