@@ -90,6 +90,7 @@ for (const tab of document.querySelectorAll("nav button")) {
       $(other.dataset.tab).hidden = other !== tab;
     }
     invoke("stop_preview");
+    cancelTake();
     if (tab.dataset.tab === "voices") list();
   };
 }
@@ -98,8 +99,11 @@ let recording = null;
 let made = null;
 
 $("pick").onclick = async () => {
+  cancelTake();
   const path = await invoke("pick_recording");
   if (!path) return;
+  $("recorder").hidden = true;
+  invoke("drop_take");
   recording = path;
   $("picked").textContent = path.split("\\").pop();
   $("make").disabled = false;
@@ -119,6 +123,8 @@ $("make").onclick = async () => {
   $("made-name").textContent = `${voice.name} is ready.`;
   $("made").hidden = false;
   $("make").disabled = true;
+  // The take is gone once the voice is made of it.
+  $("hear").hidden = true;
 };
 
 const done = () => {
@@ -127,6 +133,7 @@ const done = () => {
   $("made").hidden = true;
   $("picked").textContent = $("new-name").value = "";
   $("make").disabled = true;
+  $("recorder").hidden = true;
 };
 
 $("listen").onclick = async () => {
@@ -139,6 +146,76 @@ $("discard").onclick = async () => {
   await attempt($("add-error"), () => invoke("delete", { id: made.id }));
   done();
 };
+
+let taking = null;
+// Counts the takes given up, so one that starts late is stopped at once.
+let takes = 0;
+
+function cancelTake() {
+  takes++;
+  taking?.cancel();
+  taking = null;
+  $("record").textContent = "Record";
+  $("record").disabled = false;
+  $("level").value = 0;
+  $("timer").textContent = "";
+}
+
+function script() {
+  const sentences = TEXTS[$("script-language").value][1][$("script-number").value];
+  $("script").textContent = sentences.slice(0, Number($("script-length").value)).join(" ");
+}
+$("script-language").append(...Object.entries(TEXTS).map(([value, [textContent]]) =>
+  make("option", { value, textContent })));
+$("script-language").onchange = $("script-number").onchange = $("script-length").onchange = script;
+script();
+
+$("open-recorder").onclick = () => {
+  $("recorder").hidden = false;
+  $("hear").hidden = true;
+};
+
+async function keep(samples) {
+  cancelTake();
+  const take = await attempt($("record-error"), () => invoke("save_take", new Uint8Array(samples.buffer)));
+  if (!take) return;
+  recording = take.path;
+  $("picked").textContent = `Your recording, ${take.seconds.toFixed(1)} s`;
+  $("record").textContent = "Record again";
+  $("make").disabled = false;
+  $("hear").hidden = false;
+}
+
+$("record").onclick = async () => {
+  if (taking) return taking.stop();
+  invoke("stop_preview");
+  $("record-error").textContent = "";
+  $("hear").hidden = true;
+  $("make").disabled = true;
+  $("record").disabled = true;
+  recording = null;
+  $("picked").textContent = "";
+  const mine = ++takes;
+  try {
+    const started = await record((seconds, peak) => {
+      $("level").value = peak;
+      $("timer").textContent = `${seconds.toFixed(1)} s`;
+    }, keep);
+    if (mine !== takes) return started.cancel();
+    taking = started;
+    $("record").textContent = "Stop";
+    $("record").disabled = false;
+  } catch (error) {
+    cancelTake();
+    $("record-error").textContent = {
+      NotAllowedError: "The microphone was not allowed. Check Windows Settings, Privacy, Microphone.",
+      NotFoundError: "No microphone was found.",
+      NotReadableError: "The microphone is in use or not working.",
+    }[error.name] ?? String(error);
+  }
+};
+
+$("hear").onclick = () => attempt($("record-error"), () => invoke("play_take"));
 
 // A wait written into the file by hand is offered too, or saving anything else
 // would turn it into "never".

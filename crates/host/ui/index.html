@@ -19,11 +19,33 @@
   </section>
 
   <section id="add" hidden>
-    <p>Pick a recording of one person speaking. About ten seconds is best; the first nine are used.</p>
+    <p>Record yourself, or pick a recording of one person speaking. About ten seconds is best; the first
+      nine are used.</p>
     <p class="note">Use only voices you have permission to copy.</p>
     <div class="row">
+      <button id="open-recorder">Record yourself</button>
       <button id="pick">Choose a recording…</button>
       <span id="picked" dir="auto"></span>
+    </div>
+    <div id="recorder" hidden>
+      <div class="row">
+        <label>Language <select id="script-language"></select></label>
+        <label>Text <select id="script-number">
+          <option value="0">1</option><option value="1">2</option><option value="2">3</option>
+        </select></label>
+        <label>Length <select id="script-length">
+          <option value="1">One sentence</option><option value="2">Two sentences</option>
+        </select></label>
+      </div>
+      <blockquote id="script" dir="auto"></blockquote>
+      <p>Read it at your own pace, as you would say it to a friend, then press Stop. Small slips do not matter.</p>
+      <div class="row">
+        <button id="record">Record</button>
+        <meter id="level" min="0" max="1" high="0.98" optimum="0.4" value="0" aria-label="Microphone level"></meter>
+        <span id="timer"></span>
+        <button id="hear" hidden>Listen to the take</button>
+      </div>
+      <p class="error" id="record-error" role="alert"></p>
     </div>
     <div class="row">
       <label>Name <input id="new-name" dir="auto" maxlength="60"></label>
@@ -77,6 +99,8 @@
       </ul>
     </details>
   </section>
+  <script src="texts.js"></script>
+  <script src="recorder.js"></script>
   <script src="panel.js"></script>
 </body>
 </html>

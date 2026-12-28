@@ -12,9 +12,13 @@ use bluetts_host::{
     server::Service,
     settings::{self, Settings},
     speak::Synth,
+    take,
 };
 use bluetts_voices::{Gender, Voice};
-use tauri::{State, WebviewWindow};
+use tauri::{
+    State, WebviewWindow,
+    ipc::{InvokeBody, Request},
+};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Controls::Dialogs::{
     GetOpenFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OPENFILENAMEW,
@@ -116,7 +120,12 @@ pub fn pick_recording(window: WebviewWindow) -> Option<String> {
 pub fn add_voice(helper: State<Helper>, recording: &str, name: &str, gender: Gender) -> Answer<Voice> {
     let _busy = Busy::new(&helper.service);
     let mut cloner = helper.cloner.lock().unwrap_or_else(PoisonError::into_inner);
-    told(helper.panel.add(&mut *cloner, recording.as_ref(), name, gender))
+    let voice = told(helper.panel.add(&mut *cloner, recording.as_ref(), name, gender))?;
+    // The user's own recording is not kept once the voice is made of it.
+    if std::path::Path::new(recording) == take::path(&helper.home) {
+        told(take::drop_take(&helper.home).map_err(Into::into))?;
+    }
+    Ok(voice)
 }
 
 #[tauri::command(async)]
@@ -132,6 +141,37 @@ pub fn preview_voice(helper: State<Helper>, id: &str) -> Answer {
 #[tauri::command]
 pub fn stop_preview() {
     preview::stop();
+}
+
+#[derive(serde::Serialize)]
+pub struct Take {
+    path: PathBuf,
+    seconds: f32,
+}
+
+/// The page's microphone samples: 16-bit mono at 44.1 kHz.
+#[tauri::command(async)]
+pub fn save_take(helper: State<Helper>, request: Request) -> Answer<Take> {
+    let InvokeBody::Raw(bytes) = request.body() else { return Err("no sound was sent".into()) };
+    let samples: Vec<f32> =
+        bytes.chunks_exact(2).map(|b| f32::from(i16::from_le_bytes([b[0], b[1]])) / 32768.0).collect();
+    told(take::save(&helper.home, &samples, 44_100))?;
+    let path = take::path(&helper.home);
+    let size = std::fs::metadata(&path).map_err(|e| e.to_string())?.len();
+    Ok(Take { seconds: size.saturating_sub(44) as f32 / 88_200.0, path })
+}
+
+#[tauri::command]
+pub fn play_take(helper: State<Helper>) -> Answer {
+    let wav = std::fs::read(take::path(&helper.home)).map_err(|e| format!("cannot play the take: {e}"))?;
+    preview::play(wav);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn drop_take(helper: State<Helper>) -> Answer {
+    preview::stop();
+    take::drop_take(&helper.home).map_err(|e| e.to_string())
 }
 
 #[tauri::command]

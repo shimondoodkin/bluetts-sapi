@@ -16,6 +16,7 @@ use bluetts_host::{
     panel::{BlueCloner, Panel},
     server::{Service, ask_to_show, listen, serve_on},
     settings,
+    take,
     speak::{BlueSynth, LazySynth, Synth},
 };
 use windows::Win32::Foundation::HANDLE;
@@ -60,6 +61,8 @@ fn main() {
         }
     };
     let home = bluetts_voices::home();
+    // A recording left by a window that was closed is not kept.
+    let _ = take::drop_take(&home);
     let models = home.join("models");
     let synth = Arc::new(Mutex::new(LazySynth::new(move || {
         let started = std::time::Instant::now();

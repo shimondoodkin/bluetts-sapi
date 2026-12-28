@@ -124,6 +124,9 @@ pub fn run(
         commands::add_voice,
         commands::preview_voice,
         commands::stop_preview,
+        commands::save_take,
+        commands::play_take,
+        commands::drop_take,
         commands::get_settings,
         commands::set_settings,
     ]);

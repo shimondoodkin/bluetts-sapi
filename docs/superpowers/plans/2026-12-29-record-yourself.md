@@ -6,8 +6,9 @@ Approved 2026-12-29. Built in one session, one reviewer at the end.
 ## Decisions
 
 - Add voice offers "Record yourself" beside "Choose a recording".
-- The person picks a language and one of three short casual texts (about 9 s each: a question, an
-  exclamation, a number or list, many sounds). The model uses only the sound, not the words.
+- The person picks a language and one of three casual texts, one sentence by default (what most
+  people say in a few seconds at their own pace) or two for faster readers. The model uses only
+  the sound, not the words.
 - The page captures the microphone (WebView2 may ask once), 44.1 kHz mono, without echo
   cancellation, noise suppression or automatic gain. It stops by itself at 12 s.
 - The helper checks the take (`host::take`): silence before and after is cut (0.1 s kept);
