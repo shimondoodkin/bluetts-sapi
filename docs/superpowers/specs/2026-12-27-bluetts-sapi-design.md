@@ -209,6 +209,10 @@ Added 2026-12-29. For the installer plan; not built.
   shared system folders.
 - Either needs one administrator step at install: SAPI did not list a voice or a voice list
   registered under HKCU (tried 2026-12-29). Adding and changing one's own voices needs none.
+- **Many users cannot elevate** (institutional computers), so a no-administrator route must
+  exist. Programs' voice menus are then out of reach. A per-user default voice (`DefaultTokenId`
+  pointing at an HKCU token) is picked up by new programs (tried 2026-12-29). Candidates, not yet
+  chosen: that setting, an NVDA add-on, a read-aloud shortcut in the helper, a browser extension.
 - In a system-wide install the window separates the user's voices and settings from the system's;
   a system change asks for elevation. A user install has no system part.
 - **A voice a user adds is private.** A **Share** button copies it to the shared folder, after an
