@@ -98,8 +98,8 @@ The DLL links no ONNX Runtime and loads no model.
 
 ### Run modes
 
-Machines differ, so the user chooses how the models run: a default for all voices, and an
-optional override on each voice.
+Machines differ, so the user chooses how the models run: one setting for all voices (a per-voice
+choice was dropped 2026-12-29 as not needed).
 
 | Mode | Runs on | Extra download |
 |---|---|---|
