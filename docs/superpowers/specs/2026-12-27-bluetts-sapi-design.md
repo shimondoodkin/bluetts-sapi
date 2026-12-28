@@ -201,6 +201,20 @@ A Tauri window in the helper (web view, so Hebrew displays right to left correct
 - Helper crash: the current request fails; the next one starts it again.
 - A recording under 1 s or unreadable: the panel shows why and saves nothing.
 
+## Two kinds of install
+
+Added 2026-12-29. For the installer plan; not built.
+
+- **For me only (the default):** program and models in the user's folders. **For everyone:** in
+  shared system folders.
+- Either needs one administrator step at install: SAPI did not list a voice or a voice list
+  registered under HKCU (tried 2026-12-29). Adding and changing one's own voices needs none.
+- In a system-wide install the window separates the user's voices and settings from the system's;
+  a system change asks for elevation. A user install has no system part.
+- **A voice a user adds is private.** A **Share** button copies it to the shared folder, after an
+  administrator prompt. The window then says it was copied, where to, and that every account on
+  the computer can use it; the voice is marked shared, and the shared copy can be removed.
+
 ## Our model repository
 
 The model files are large, so they live on Hugging Face: the app downloads them from our own model
