@@ -24,7 +24,7 @@ Why (assumed): to read with chosen or cloned voices in ordinary Windows reading 
 
 ## Non-goals
 
-Yiddish, model training and export, recording from a microphone in the panel, Narrator's natural
+Yiddish, model training and export, Narrator's natural
 voices, non-Windows platforms, and an HTTP server.
 
 ## Anti-goals
@@ -189,6 +189,8 @@ A Tauri window in the helper (web view, so Hebrew displays right to left correct
 - **Voices:** the list, with on/off, preview, speed, Latin text language, rename, delete.
 - **Add voice:** pick WAV, MP3, FLAC, OGG or M4A (about 10 s; the first 9 s are used), name it,
   preview, save. A note says to use only voices you have permission to copy.
+- **Record yourself** (added 2026-12-29): instead of a file, read one of a few short texts aloud.
+  The take is cut to the speech, checked for level and length, and can be heard and redone.
 - **Run modes:** default mode, GPU choice, Test speed, extra download.
 - **Models:** download with progress, resume and checksum; or point at an existing folder.
 - **General:** the two waiting times, keep always running, licences.
