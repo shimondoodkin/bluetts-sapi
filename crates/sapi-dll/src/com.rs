@@ -15,7 +15,7 @@ use windows::core::{GUID, HRESULT, IUnknown, Interface, PCWSTR, implement};
 use windows_registry::{Key, LOCAL_MACHINE};
 
 pub const ENGINE_CLSID: GUID = GUID::from_u128(0xC8711049_BCA1_47EB_BFA0_A5D626E74FED);
-pub const ENGINE_CLSID_STR: &str = "C8711049-BCA1-47EB-BFA0-A5D626E74FED";
+pub const ENGINE_CLSID_STR: &str = bluetts_voices::tokens::ENGINE_CLSID;
 pub const ENUM_CLSID: GUID = GUID::from_u128(0x2588FBFE_9930_4F34_B73F_FD2EA39FFD50);
 const ENUM_CLSID_STR: &str = "2588FBFE-9930-4F34-B73F-FD2EA39FFD50";
 

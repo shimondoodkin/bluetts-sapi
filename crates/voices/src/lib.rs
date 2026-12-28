@@ -132,6 +132,17 @@ pub fn load(home: &Path) -> Catalog {
     Catalog { voices }
 }
 
+/// Whether [`load`] can use everything in the file, so saving over it loses
+/// nothing. A missing file is whole.
+pub fn whole(home: &Path) -> bool {
+    let Ok(bytes) = fs::read(home.join("voices.json")) else { return true };
+    let usable_entry = |v: &serde_json::Value| {
+        serde_json::from_value::<Voice>(v.clone()).is_ok_and(|v| usable(&v))
+    };
+    serde_json::from_slice::<serde_json::Value>(&bytes)
+        .is_ok_and(|file| file["voices"].as_array().is_some_and(|v| v.iter().all(usable_entry)))
+}
+
 /// Writes beside the catalog and renames over it, so readers see a whole file.
 pub fn save(home: &Path, c: &Catalog) -> io::Result<()> {
     fs::create_dir_all(home)?;

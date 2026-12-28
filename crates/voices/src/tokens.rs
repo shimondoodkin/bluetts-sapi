@@ -8,6 +8,9 @@ use crate::{Catalog, Gender};
 pub const ROOT: &str = r"Software\BlueTTS\Voices";
 
 /// Makes `HKCU\<root>` hold exactly one token key per enabled voice.
+/// The class of the voice engine in `bluetts_sapi.dll`, without braces.
+pub const ENGINE_CLSID: &str = "C8711049-BCA1-47EB-BFA0-A5D626E74FED";
+
 pub fn sync(c: &Catalog, root: &str, engine_clsid: &str) -> Result<()> {
     let tokens = CURRENT_USER.create(root)?;
     let enabled: Vec<_> = c.voices.iter().filter(|v| v.enabled).collect();
