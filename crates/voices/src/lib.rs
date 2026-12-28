@@ -57,17 +57,48 @@ pub fn home() -> PathBuf {
     }
 }
 
-fn defaults() -> Catalog {
-    let voice = |id: &str, name: &str, gender| Voice {
+/// The voices that come with the models: id, name, gender.
+pub const BUILT_IN: [(&str, &str, Gender); 15] = {
+    use Gender::{Female as F, Male as M};
+    [
+        ("noa", "Noa", F),
+        ("adam", "Adam", M),
+        ("lily", "Lily", F),
+        ("maya", "Maya", F),
+        ("emma", "Emma", F),
+        ("sara", "Sara", F),
+        ("shira", "Shira", F),
+        ("tamar", "Tamar", F),
+        ("yael", "Yael", F),
+        ("daniel", "Daniel", M),
+        ("ariel", "Ariel", M),
+        ("david", "David", M),
+        ("ethan", "Ethan", M),
+        ("jonathan", "Jonathan", M),
+        ("michael", "Michael", M),
+    ]
+};
+
+pub fn is_built_in(id: &str) -> bool {
+    BUILT_IN.iter().any(|(b, ..)| b.eq_ignore_ascii_case(id))
+}
+
+fn built_in((id, name, gender): (&str, &str, Gender)) -> Voice {
+    Voice {
         id: id.into(),
         name: name.into(),
         gender,
         file: format!("{id}.json"),
-        enabled: true,
+        // Two to begin with; the user switches others on.
+        enabled: false,
         speed: 1.0,
         latin_lang: english(),
-    };
-    Catalog { voices: vec![voice("noa", "Noa", Gender::Female), voice("adam", "Adam", Gender::Male)] }
+    }
+}
+
+fn defaults() -> Catalog {
+    let voices = BUILT_IN.into_iter().map(|v| Voice { enabled: matches!(v.0, "noa" | "adam"), ..built_in(v) });
+    Catalog { voices: voices.collect() }
 }
 
 /// The id names a registry key and the file a file in the voices folder.
@@ -76,8 +107,8 @@ fn usable(v: &Voice) -> bool {
     plain(&v.id) && plain(&v.file)
 }
 
-/// Never fails: a missing or unreadable catalog is the two default voices, and
-/// an entry that cannot be used is left out.
+/// Never fails: a missing or unreadable catalog is the default one, and an entry
+/// that cannot be used is left out. Every built-in voice is always listed.
 pub fn load(home: &Path) -> Catalog {
     #[derive(Deserialize)]
     struct Raw {
@@ -87,14 +118,18 @@ pub fn load(home: &Path) -> Catalog {
         .ok()
         .and_then(|bytes| serde_json::from_slice::<Raw>(&bytes).ok());
     let Some(raw) = raw else { return defaults() };
-    Catalog {
-        voices: raw
-            .voices
-            .into_iter()
-            .filter_map(|v| serde_json::from_value::<Voice>(v).ok())
-            .filter(usable)
-            .collect(),
+    let mut voices: Vec<Voice> = raw
+        .voices
+        .into_iter()
+        .filter_map(|v| serde_json::from_value::<Voice>(v).ok())
+        .filter(usable)
+        .collect();
+    for v in BUILT_IN {
+        if !voices.iter().any(|saved| saved.id.eq_ignore_ascii_case(v.0)) {
+            voices.push(built_in(v));
+        }
     }
+    Catalog { voices }
 }
 
 /// Writes beside the catalog and renames over it, so readers see a whole file.
@@ -118,8 +153,30 @@ mod tests {
     }
 
     #[test]
+    fn a_new_catalog_has_every_built_in_voice_with_two_on() {
+        let c = load(&dir("builtin"));
+        assert_eq!(c.voices.len(), 15);
+        let on: Vec<_> = c.voices.iter().filter(|v| v.enabled).map(|v| v.id.as_str()).collect();
+        assert_eq!(on, ["noa", "adam"]);
+    }
+
+    #[test]
+    fn a_saved_catalog_keeps_its_choices_and_gains_missing_built_ins() {
+        let home = dir("gains");
+        let mut c = load(&home);
+        c.voices.retain(|v| v.id == "noa");
+        c.voices[0].enabled = false;
+        save(&home, &c).unwrap();
+        let again = load(&home);
+        assert_eq!(again.voices.len(), 15);
+        assert!(!again.voices.iter().find(|v| v.id == "noa").unwrap().enabled);
+        assert!(!again.voices.iter().find(|v| v.id == "lily").unwrap().enabled);
+    }
+
+    #[test]
     fn missing_catalog_gives_noa_and_adam() {
-        let c = load(&dir("missing"));
+        let mut c = load(&dir("missing"));
+        c.voices.retain(|v| v.enabled);
         let ids: Vec<_> = c.voices.iter().map(|v| v.id.as_str()).collect();
         assert_eq!(ids, ["noa", "adam"]);
         assert_eq!(c.voices[0].gender, Gender::Female);
@@ -145,7 +202,8 @@ mod tests {
             ]}"#,
         )
         .unwrap();
-        let c = load(&d);
+        let mut c = load(&d);
+        c.voices.retain(|v| !is_built_in(&v.id));
         assert_eq!(c.voices.len(), 1);
         assert_eq!(c.voices[0].id, "dana");
         assert!(c.voices[0].enabled);
@@ -155,14 +213,14 @@ mod tests {
     fn garbage_file_gives_defaults() {
         let d = dir("garbage");
         fs::write(d.join("voices.json"), b"\xff not json").unwrap();
-        assert_eq!(load(&d).voices.len(), 2);
+        assert_eq!(load(&d), defaults());
     }
 
     #[test]
-    fn empty_list_stays_empty() {
+    fn an_empty_list_switches_nothing_on() {
         let d = dir("empty");
         fs::write(d.join("voices.json"), r#"{"voices":[]}"#).unwrap();
-        assert!(load(&d).voices.is_empty());
+        assert!(load(&d).voices.iter().all(|v| !v.enabled));
     }
 
     #[test]

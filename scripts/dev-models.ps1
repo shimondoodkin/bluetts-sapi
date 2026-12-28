@@ -18,7 +18,8 @@ foreach ($m in [regex]::Matches($registry, 'url:\s*"([^"]+/(vector_estimator\.in
 }
 
 $wanted = 'duration_predictor_style.onnx', 'text_encoder.onnx', 'vocoder.onnx', 'vector_estimator.int8.onnx',
-    'vocab.json', 'tts.json', 'voices/noa.json', 'voices/adam.json', 'renikud-plus.onnx'
+    'vocab.json', 'tts.json', 'renikud-plus.onnx', 'reference_encoder.onnx'
+$wanted += $pinned.Keys | Where-Object { $_ -like 'voices/*' }
 $wanted += $pinned.Keys | Where-Object { $_ -like 'polyg2p/*' }
 
 foreach ($name in $wanted) {
@@ -27,8 +28,9 @@ foreach ($name in $wanted) {
     $dest = Join-Path $out $name
     New-Item -ItemType Directory -Force (Split-Path $dest) | Out-Null
     if (-not (Test-Path $dest)) {
-        $local = Join-Path $projects "bluetts-models\onnx\$name"
-        if (Test-Path $local) {
+        $local = @("bluetts-models\onnx\$name", "MamboTTS\crates\mambotts-registry\shipped\$name") |
+            ForEach-Object { Join-Path $projects $_ } | Where-Object { Test-Path $_ } | Select-Object -First 1
+        if ($local) {
             Copy-Item $local $dest
         } else {
             Write-Host "downloading $name"
