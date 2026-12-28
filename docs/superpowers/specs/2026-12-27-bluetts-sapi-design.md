@@ -141,8 +141,38 @@ Cyrillic means Russian, and Latin letters use the voice's "Latin text language" 
 One sentence is synthesised at a time. When several programs speak, requests take turns sentence
 by sentence.
 
-The pipe is per user and open only to that user. The helper starts at sign-in and keeps the models
-loaded until it is quit from the tray.
+The pipe is per user and open only to that user.
+
+### Helper lifetime
+
+The helper runs only while it is useful.
+
+**Starts** when a program selects a BlueTTS voice (so loading begins before the first sentence),
+or when the user opens the app. Listing voices never starts it. There is one helper per user; a
+second launch just shows the settings window.
+
+**Stays** while anything is being spoken or is queued, the settings window is open, or a download
+or voice cloning is running.
+
+**Exits** (process, workers and tray icon) after the first of these that applies:
+
+| Situation | Wait | Choices |
+|---|---|---|
+| No program is connected | 2 minutes | 30 s, 2 min, 10 min, never |
+| Programs are connected but silent | 10 minutes | 2 min, 10 min, 1 hour, never |
+
+- A program counts as connected while it holds a BlueTTS voice. One that crashes or closes drops
+  off by itself. Several programs share the helper and take turns sentence by sentence.
+- A program still open after the helper left starts it again on its next sentence; that sentence
+  is late by the load time.
+- A request that arrives while the helper is exiting is retried against a new one.
+- **Keep always running** sets both to never and starts the helper at sign-in (off by default).
+  For screen reader users.
+- Quit in the tray stops any speech at once; the next request starts the helper again.
+- A helper started by a program run as administrator must still accept ordinary programs.
+
+Load time, measured 2026-12-28 with the files already cached: the four speech models take 1.3 s
+and about 230 MB. The Hebrew pronunciation model is not included and is expected to add most.
 
 ### Settings panel
 
@@ -153,7 +183,7 @@ A Tauri window in the helper (web view, so Hebrew displays right to left correct
   preview, save. A note says to use only voices you have permission to copy.
 - **Run modes:** default mode, GPU choice, Test speed, extra download.
 - **Models:** download with progress, resume and checksum; or point at an existing folder.
-- **General:** start at sign-in, licences.
+- **General:** the two waiting times, keep always running, licences.
 
 ### Errors
 
