@@ -1,0 +1,12 @@
+[package]
+name = "bluetts-host"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+anyhow = "1"
+blue-rs = { git = "https://github.com/maxmelichov/MamboTTS", rev = "4cb4d479065241df852f7f6439b9855ece77dc9e" }
+# Loaded at run time, so the helper can pick an ONNX Runtime build.
+ort = { version = "=2.0.0-rc.11", features = ["load-dynamic"] }
+
+[dev-dependencies]
