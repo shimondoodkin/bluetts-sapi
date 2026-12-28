@@ -91,6 +91,34 @@ The DLL links no ONNX Runtime and loads no model.
   keep their selection.
 - Each voice advertises all six languages.
 
+### Run modes
+
+Machines differ, so the user chooses how the models run: a default for all voices, and an
+optional override on each voice.
+
+| Mode | Runs on | Extra download |
+|---|---|---|
+| CPU, int8 (default; ships with the models) | CPU | none |
+| CPU, full size | CPU | full-size step model, about 256 MB |
+| GPU, DirectML | any DirectX 12 card, chosen from a list: text encoder, step model, vocoder | the same |
+| GPU, author's engine | step model on the GPU (wgpu), the rest on CPU | the same |
+
+- **Test speed** in the panel speaks one sample with every mode, shows the time of each and marks
+  the fastest. A mode that fails to start is shown as unavailable, with the reason.
+- A mode that fails while speaking falls back to CPU int8, and the panel says so.
+- The helper loads a mode's models the first time it is used.
+- DirectML needs a small change in `blue-rs` (it runs ONNX models on CPU only): see the fork rule
+  below. The ONNX Runtime shipped is the DirectML build, which also runs the CPU modes.
+
+Measured 2026-12-28 on one laptop (GTX 1650 Ti held at low clocks), step model only, 8 steps:
+
+| Speech | CPU int8 | CPU full | DirectML full | Author's engine |
+|---|---|---|---|---|
+| 2.9 s | 0.3 s | 0.6 s | 0.3 s | 1.1 s |
+| 11.9 s | 1.1 s | 2.9 s | 0.9 s | 3.7 s |
+
+int8 and full size sounded the same to the user.
+
 ### Speaking
 
 1. The DLL sends text fragments (text, source offset, language id, rate, volume, bookmarks,
@@ -117,6 +145,7 @@ A Tauri window in the helper (web view, so Hebrew displays right to left correct
 - **Voices:** the list, with on/off, preview, speed, Latin text language, rename, delete.
 - **Add voice:** pick WAV, MP3, FLAC, OGG or M4A (about 10 s; the first 9 s are used), name it,
   preview, save. A note says to use only voices you have permission to copy.
+- **Run modes:** default mode, GPU choice, Test speed, extra download.
 - **Models:** download with progress, resume and checksum; or point at an existing folder.
 - **General:** start at sign-in, licences.
 
@@ -136,10 +165,9 @@ A Tauri window in the helper (web view, so Hebrew displays right to left correct
 - **If `blue-rs` falls short:** fix it in a small fork, pinned, and offer the fix upstream. If it
   cannot build or speak correctly at all, stop and revisit the design. "Upstream" means
   MamboTTS's `blue-rs`; it follows BlueTTS.
-- **Speed:** ship and use the int8 step model (decided), on the CPU. No GPU option in the first
-  version: int8 runs slower on the GPU, and the GPU paths need the full-size model as well.
-  Measured 2026-12-28, step model only, 8 steps: 2.9 s of speech in 0.3 s, 11.9 s in 1.1 s.
-  CUDA, OpenVINO and DirectML builds from the old engine are dropped.
+- **Speed:** int8 on the CPU is the default. Other run modes are the user's choice (below).
+  CUDA and OpenVINO are left out of the first version: not measured, and each needs its own ONNX
+  Runtime build and, for CUDA, NVIDIA libraries.
 
 ## Testing
 
@@ -159,6 +187,7 @@ A Tauri window in the helper (web view, so Hebrew displays right to left correct
 3. SAPI DLL.
 4. Panel and cloning.
 5. Model download and installer.
+6. GPU run modes and the speed test.
 
 ## Left to the builder
 
