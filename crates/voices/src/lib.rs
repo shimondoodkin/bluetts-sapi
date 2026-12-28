@@ -1,7 +1,8 @@
 //! The voice catalog, `voices.json` in the data folder.
 
 use std::{
-    fs, io,
+    fs,
+    io::{self, Write},
     path::{Path, PathBuf},
 };
 
@@ -143,12 +144,44 @@ pub fn load(home: &Path) -> Catalog {
     open(home).map_or_else(|_| defaults(), |(catalog, _)| catalog)
 }
 
-/// Writes beside the catalog and renames over it, so readers see a whole file.
 pub fn save(home: &Path, c: &Catalog) -> io::Result<()> {
-    fs::create_dir_all(home)?;
-    let temp = home.join(format!("voices.json.{}", std::process::id()));
-    fs::write(&temp, serde_json::to_vec_pretty(c)?)?;
-    fs::rename(&temp, home.join("voices.json"))
+    write_whole(&home.join("voices.json"), &serde_json::to_vec_pretty(c)?)
+}
+
+/// Writes beside the file and renames over it, so readers see a whole file,
+/// also after a power cut.
+pub fn write_whole(file: &Path, bytes: &[u8]) -> io::Result<()> {
+    if let Some(folder) = file.parent() {
+        fs::create_dir_all(folder)?;
+    }
+    let mut temp = file.as_os_str().to_owned();
+    temp.push(format!(".{}", std::process::id()));
+    let mut out = fs::File::create(&temp)?;
+    out.write_all(bytes)?;
+    out.sync_all()?;
+    drop(out);
+    fs::rename(&temp, file)
+}
+
+/// Copies a file that is about to be replaced to `<name>.bad`, `<name>.bad2`
+/// and so on, never over an earlier copy. The same contents are kept once.
+pub fn keep_aside(file: &Path) -> io::Result<PathBuf> {
+    let bytes = fs::read(file)?;
+    let mut n = 1;
+    loop {
+        let mut name = file.as_os_str().to_owned();
+        name.push(if n == 1 { ".bad".to_owned() } else { format!(".bad{n}") });
+        let aside = PathBuf::from(name);
+        match fs::read(&aside) {
+            Ok(kept) if kept == bytes => return Ok(aside),
+            Ok(_) => n += 1,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                fs::write(&aside, &bytes)?;
+                return Ok(aside);
+            }
+            Err(e) => return Err(e),
+        }
+    }
 }
 
 #[cfg(test)]

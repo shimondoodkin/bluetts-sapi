@@ -114,7 +114,7 @@ pub fn decode_audio_start(bytes: Vec<u8>, extension: Option<&str>, seconds: f64)
             },
             &MetadataOptions::default(),
         )
-        .map_err(|err| anyhow!("this file is not audio MamboTTS can read ({err}); use WAV, MP3, FLAC, OGG or M4A"))?;
+        .map_err(|err| anyhow!("this file is not audio that can be read ({err}); use WAV, MP3, FLAC, OGG or M4A"))?;
     let mut format = probed.format;
     let track = format
         .tracks()

@@ -19,26 +19,33 @@ async function attempt(where, action) {
 const LANGUAGES = [["en", "English"], ["de", "German"], ["es", "Spanish"], ["it", "Italian"], ["ru", "Russian"]];
 
 async function row(voice) {
-  const error = make("p", { className: "error" });
-  const change = (command, args) => attempt(error, () => invoke(command, { id: voice.id, ...args }));
+  const error = make("p", { className: "error", role: "alert" });
+  // Each control says whose it is, for screen readers.
+  const of = (what) => `${what}: ${voice.name}`;
+  /** True when it worked. */
+  const change = (command, args) =>
+    attempt(error, async () => {
+      await invoke(command, { id: voice.id, ...args });
+      return true;
+    });
 
-  const on = make("input", { type: "checkbox", checked: voice.enabled, title: "Offer to programs" });
+  const on = make("input", { type: "checkbox", checked: voice.enabled, title: "Offer to programs", ariaLabel: of("Offer to programs") });
   on.onchange = () => change("set_enabled", { enabled: on.checked });
 
-  const name = make("input", { type: "text", value: voice.name, dir: "auto", maxLength: 60, ariaLabel: "Name" });
+  const name = make("input", { type: "text", value: voice.name, dir: "auto", maxLength: 60, ariaLabel: of("Name") });
   name.onchange = () => change("rename", { name: name.value });
 
   const shown = make("span", { className: "speed", textContent: voice.speed.toFixed(2) });
-  const speed = make("input", { type: "range", min: 0.5, max: 2, step: 0.05, value: voice.speed, ariaLabel: "Speed" });
+  const speed = make("input", { type: "range", min: 0.5, max: 2, step: 0.05, value: voice.speed, ariaLabel: of("Speed") });
   speed.oninput = () => (shown.textContent = Number(speed.value).toFixed(2));
   speed.onchange = () => change("set_speed", { speed: Number(speed.value) });
 
-  const latin = make("select", { title: "Language of text in Latin letters" },
+  const latin = make("select", { title: "Language of text in Latin letters", ariaLabel: of("Language of Latin text") },
     ...LANGUAGES.map(([value, textContent]) => make("option", { value, textContent })));
   latin.value = voice.latin_lang;
   latin.onchange = () => change("set_latin", { lang: latin.value });
 
-  const play = make("button", { textContent: "Preview" });
+  const play = make("button", { textContent: "Preview", ariaLabel: of("Preview") });
   play.onclick = async () => {
     play.disabled = true;
     await change("preview_voice");
@@ -47,16 +54,20 @@ async function row(voice) {
 
   const item = make("li", {}, on, name, speed, shown, latin, play);
   if (!(await invoke("built_in", { id: voice.id }))) {
-    const remove = make("button", { textContent: "Delete" });
+    const remove = make("button", { textContent: "Delete", ariaLabel: of("Delete") });
     // Two clicks: the page has no dialog of its own to ask with.
     remove.onclick = async () => {
       if (remove.textContent === "Delete") {
         remove.textContent = "Really delete?";
-        setTimeout(() => (remove.textContent = "Delete"), 4000);
+        remove.ariaLabel = of("Really delete?");
+        setTimeout(() => {
+          remove.textContent = "Delete";
+          remove.ariaLabel = of("Delete");
+        }, 4000);
         return;
       }
-      await change("delete");
-      await list();
+      // Redrawing after a failure would wipe the reason.
+      if (await change("delete")) await list();
     };
     item.append(remove);
   }
@@ -66,6 +77,7 @@ async function row(voice) {
 
 async function list() {
   await attempt($("voices-error"), async () => {
+    $("notice").textContent = (await invoke("notice")) ?? "";
     const voices = await invoke("voices");
     $("list").replaceChildren(...(await Promise.all(voices.map(row))));
   });
@@ -114,6 +126,7 @@ const done = () => {
   made = recording = null;
   $("made").hidden = true;
   $("picked").textContent = $("new-name").value = "";
+  $("make").disabled = true;
 };
 
 $("listen").onclick = async () => {
@@ -127,11 +140,21 @@ $("discard").onclick = async () => {
   done();
 };
 
+// A wait written into the file by hand is offered too, or saving anything else
+// would turn it into "never".
+function show(select, seconds) {
+  const value = String(seconds ?? "");
+  if (![...select.options].some((o) => o.value === value)) {
+    select.add(make("option", { value, textContent: `${value} seconds` }));
+  }
+  select.value = value;
+}
+
 async function general() {
   await attempt($("general-error"), async () => {
     const settings = await invoke("get_settings");
-    $("unused").value = settings.unused_secs ?? "";
-    $("silent").value = settings.silent_secs ?? "";
+    show($("unused"), settings.unused_secs);
+    show($("silent"), settings.silent_secs);
     $("keep-running").checked = settings.keep_running;
   });
 }

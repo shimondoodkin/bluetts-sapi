@@ -58,6 +58,11 @@ pub fn voices(helper: State<Helper>) -> Vec<Voice> {
 }
 
 #[tauri::command]
+pub fn notice(helper: State<Helper>) -> Option<String> {
+    helper.panel.notice()
+}
+
+#[tauri::command]
 pub fn built_in(id: &str) -> bool {
     bluetts_voices::is_built_in(id)
 }
@@ -119,7 +124,8 @@ pub fn preview_voice(helper: State<Helper>, id: &str) -> Answer {
     let _busy = Busy::new(&helper.service);
     let voice = helper.panel.list().into_iter().find(|v| v.id == id);
     let voice = voice.ok_or("there is no such voice")?;
-    preview::play(told(preview::wav(&*helper.synth, &voice))?);
+    let asked = preview::ticket();
+    preview::play_if(asked, told(preview::wav(&*helper.synth, &voice))?);
     Ok(())
 }
 

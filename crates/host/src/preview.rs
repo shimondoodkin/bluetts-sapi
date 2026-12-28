@@ -1,6 +1,9 @@
 //! Hearing a voice from the settings window.
 
-use std::sync::{Mutex, PoisonError};
+use std::sync::{
+    Mutex, PoisonError,
+    atomic::{AtomicU64, Ordering},
+};
 
 use anyhow::{Result, bail};
 use bluetts_protocol::{Fragment, Reply, SpeakRequest};
@@ -72,7 +75,25 @@ pub fn play(wav: Vec<u8>) {
     }
 }
 
+/// Counts the stops, so a preview made too late is not played.
+static STOPS: AtomicU64 = AtomicU64::new(0);
+
+/// Taken before making a preview, for [`play_if`].
+pub fn ticket() -> u64 {
+    STOPS.load(Ordering::SeqCst)
+}
+
+/// Plays unless [`stop`] was called since `ticket` was taken.
+pub fn play_if(ticket: u64, wav: Vec<u8>) -> bool {
+    let wanted = ticket == self::ticket();
+    if wanted {
+        play(wav);
+    }
+    wanted
+}
+
 pub fn stop() {
+    STOPS.fetch_add(1, Ordering::SeqCst);
     play(Vec::new());
 }
 

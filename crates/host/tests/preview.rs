@@ -41,3 +41,11 @@ fn a_voice_the_engine_cannot_speak_gives_the_reason() {
     let e = preview::wav(&synth, &voice("noa")).unwrap_err();
     assert!(e.to_string().contains("damaged"), "{e}");
 }
+
+#[test]
+fn a_preview_nobody_waits_for_any_more_is_not_played() {
+    let asked = preview::ticket();
+    preview::stop();
+    assert!(!preview::play_if(asked, Vec::new()));
+    assert!(preview::play_if(preview::ticket(), Vec::new()));
+}

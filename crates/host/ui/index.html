@@ -13,7 +13,8 @@
   </nav>
 
   <section id="voices">
-    <p class="error" id="voices-error"></p>
+    <p class="note" id="notice" role="alert"></p>
+    <p class="error" id="voices-error" role="alert"></p>
     <ul id="list"></ul>
   </section>
 
@@ -30,7 +31,7 @@
       <label><input type="radio" name="gender" value="male"> Male</label>
     </div>
     <div class="row"><button id="make" disabled>Make the voice</button></div>
-    <p class="error" id="add-error"></p>
+    <p class="error" id="add-error" role="alert"></p>
     <div class="row" id="made" hidden>
       <span id="made-name" dir="auto"></span>
       <button id="listen">Listen</button>
@@ -58,7 +59,7 @@
     </label>
     <label><input type="checkbox" id="keep-running"> Keep always running, and start when I sign in
       (for screen readers)</label>
-    <p class="error" id="general-error"></p>
+    <p class="error" id="general-error" role="alert"></p>
     <details>
       <summary>Licences</summary>
       <ul>

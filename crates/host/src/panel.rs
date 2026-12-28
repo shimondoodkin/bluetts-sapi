@@ -125,6 +125,18 @@ impl Panel {
         Ok(voice)
     }
 
+    /// Something about the voice list the user should know.
+    pub fn notice(&self) -> Option<String> {
+        match bluetts_voices::open(&self.home) {
+            Ok((_, true)) => None,
+            Ok((_, false)) => Some(format!(
+                "Part of the voice list is damaged. A copy is kept in {} before anything is changed.",
+                self.home.display()
+            )),
+            Err(e) => Some(format!("The voice list cannot be read: {e}")),
+        }
+    }
+
     pub fn set_enabled(&self, id: &str, enabled: bool) -> Result<()> {
         self.edit(id, |v| v.enabled = enabled)
     }
@@ -179,12 +191,16 @@ impl Panel {
         apply(&mut catalog)?;
         // What could not be understood is about to be written over.
         if !whole {
-            fs::copy(self.home.join("voices.json"), self.home.join("voices.json.bad"))
+            bluetts_voices::keep_aside(&self.home.join("voices.json"))
                 .context("keep a copy of the damaged voice list")?;
         }
         bluetts_voices::save(&self.home, &catalog).context("save the voice list")?;
-        tokens::sync(&catalog, &self.token_root, &format!("{{{}}}", tokens::ENGINE_CLSID))
-            .context("tell programs about the voices")
+        // The change is saved, and programs mirror the list again when they
+        // next list voices, so this failing is not the change failing.
+        if let Err(e) = tokens::sync(&catalog, &self.token_root, &format!("{{{}}}", tokens::ENGINE_CLSID)) {
+            eprintln!("cannot tell programs about the voices yet: {e}");
+        }
+        Ok(())
     }
 }
 
@@ -195,7 +211,7 @@ fn unused_id(catalog: &Catalog, folder: &Path, name: &str) -> String {
         name.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_lowercase()).collect();
     let base = if plain.is_empty() { "voice".to_owned() } else { plain };
     let taken = |id: &str| {
-        bluetts_voices::is_built_in(id)
+        reserved(id) || bluetts_voices::is_built_in(id)
             || catalog.voices.iter().any(|v| v.id.eq_ignore_ascii_case(id))
             || folder.join(format!("{id}.json")).exists()
     };
@@ -203,6 +219,12 @@ fn unused_id(catalog: &Catalog, folder: &Path, name: &str) -> String {
         .chain((2..).map(|n| format!("{base}-{n}")))
         .find(|id| !taken(id))
         .expect("there is always another number")
+}
+
+/// Names Windows keeps for devices, whatever their extension.
+fn reserved(id: &str) -> bool {
+    let numbered = |p: &str| id.strip_prefix(p).is_some_and(|n| n.len() == 1 && n.as_bytes()[0].is_ascii_digit());
+    matches!(id, "con" | "prn" | "aux" | "nul") || numbered("com") || numbered("lpt")
 }
 
 /// A name a voice can be given: it becomes a registry value.

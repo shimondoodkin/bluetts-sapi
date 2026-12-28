@@ -268,3 +268,46 @@ fn a_list_that_cannot_be_read_is_not_written_over() {
     drop(held);
     assert_eq!(fs::read(&list).unwrap(), before);
 }
+
+#[test]
+fn a_voice_is_added_even_if_programs_cannot_be_told_yet() {
+    let f = Fixture::new("untold");
+    // A key name too long to make, so telling programs fails.
+    let panel = Panel::new(f.home.clone(), format!(r"Software\BlueTTS\{}", "x".repeat(300)));
+    let voice = panel.add(&mut { WORKS }, &f.recording(), "Dana", Gender::Male).unwrap();
+    assert!(panel.list().contains(&voice));
+}
+
+#[test]
+fn a_name_windows_reserves_gets_another_file_name() {
+    let f = Fixture::new("reserved");
+    for name in ["Nul", "con", "LPT1"] {
+        let voice = f.panel.add(&mut { WORKS }, &f.recording(), name, Gender::Male).unwrap();
+        assert_eq!(voice.id, format!("{}-2", name.to_ascii_lowercase()));
+    }
+}
+
+#[test]
+fn every_damaged_list_keeps_its_own_copy() {
+    let f = Fixture::new("twice-damaged");
+    for bytes in ["{ first", "{ second"] {
+        fs::write(f.home.join("voices.json"), bytes).unwrap();
+        f.panel.set_enabled("lily", true).unwrap();
+    }
+    assert_eq!(fs::read_to_string(f.home.join("voices.json.bad")).unwrap(), "{ first");
+    assert_eq!(fs::read_to_string(f.home.join("voices.json.bad2")).unwrap(), "{ second");
+}
+
+#[test]
+fn a_damaged_list_is_mentioned() {
+    let f = Fixture::new("notice");
+    assert_eq!(f.panel.notice(), None);
+    fs::write(f.home.join("voices.json"), "{ oops").unwrap();
+    assert!(f.panel.notice().unwrap().contains("damaged"));
+}
+
+#[test]
+fn unreadable_audio_is_said_plainly() {
+    let e = recording(b"not audio at all".to_vec(), Some("wav")).unwrap_err();
+    assert!(!e.to_string().contains("MamboTTS"), "{e}");
+}

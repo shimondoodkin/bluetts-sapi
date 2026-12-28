@@ -2,6 +2,7 @@
 
 use std::{fs, io, path::Path, time::Duration};
 
+use bluetts_voices::{keep_aside, write_whole};
 use serde::{Deserialize, Serialize};
 use windows_registry::Key;
 
@@ -34,24 +35,33 @@ impl Settings {
     }
 }
 
-/// Never fails: a missing file is the defaults, and so is a damaged one, which
-/// is kept beside it as `settings.json.bad`.
-pub fn load(home: &Path) -> Settings {
+/// The settings in force, or `None` when the file is there but cannot be used.
+/// A damaged one is kept beside it (`settings.json.bad`).
+pub fn read(home: &Path) -> Option<Settings> {
     let file = home.join("settings.json");
-    let Ok(bytes) = fs::read(&file) else { return Settings::default() };
-    serde_json::from_slice(&bytes).unwrap_or_else(|e| {
-        eprintln!("cannot read the settings: {e}");
-        let _ = fs::copy(&file, home.join("settings.json.bad"));
-        Settings::default()
-    })
+    let bytes = match fs::read(&file) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Some(Settings::default()),
+        Err(e) => {
+            eprintln!("cannot read the settings: {e}");
+            return None;
+        }
+    };
+    serde_json::from_slice(&bytes)
+        .map_err(|e| {
+            eprintln!("cannot read the settings: {e}");
+            let _ = keep_aside(&file);
+        })
+        .ok()
 }
 
-/// Writes beside the file and renames over it, so readers see a whole file.
+/// [`read`], with the defaults when there is nothing to use. Never fails.
+pub fn load(home: &Path) -> Settings {
+    read(home).unwrap_or_default()
+}
+
 pub fn save(home: &Path, settings: &Settings) -> io::Result<()> {
-    fs::create_dir_all(home)?;
-    let temp = home.join(format!("settings.json.{}", std::process::id()));
-    fs::write(&temp, serde_json::to_vec_pretty(settings)?)?;
-    fs::rename(&temp, home.join("settings.json"))
+    write_whole(&home.join("settings.json"), &serde_json::to_vec_pretty(settings)?)
 }
 
 /// Adds or removes the sign-in entry under `root` (`HKCU`).
@@ -111,6 +121,14 @@ mod tests {
         fs::write(d.join("settings.json"), "{").unwrap();
         assert_eq!(load(&d), Settings::default());
         assert_eq!(fs::read_to_string(d.join("settings.json.bad")).unwrap(), "{");
+    }
+
+    #[test]
+    fn only_settings_that_were_read_are_acted_on() {
+        let d = dir("known");
+        assert_eq!(read(&d), Some(Settings::default()));
+        fs::write(d.join("settings.json"), "{").unwrap();
+        assert_eq!(read(&d), None);
     }
 
     #[test]

@@ -75,15 +75,19 @@ fn main() {
         }
     });
 
-    let settings = settings::load(&home);
-    match std::env::current_exe() {
-        Ok(exe) => {
-            if let Err(e) = settings::set_start_at_sign_in(CURRENT_USER, &exe, settings.keep_running) {
-                eprintln!("cannot set the start at sign-in: {e}");
+    let known = settings::read(&home);
+    // Settings that could not be read say nothing about starting at sign-in.
+    if let Some(known) = &known {
+        match std::env::current_exe() {
+            Ok(exe) => {
+                if let Err(e) = settings::set_start_at_sign_in(CURRENT_USER, &exe, known.keep_running) {
+                    eprintln!("cannot set the start at sign-in: {e}");
+                }
             }
+            Err(e) => eprintln!("cannot find the helper's own file: {e}"),
         }
-        Err(e) => eprintln!("cannot find the helper's own file: {e}"),
     }
+    let settings = known.unwrap_or_default();
 
     let window = Arc::new(app::Window::default());
     let mut service = Service::new(settings.waits());

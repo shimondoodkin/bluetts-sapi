@@ -31,7 +31,15 @@ impl Window {
     pub fn show(&self, service: &Service) {
         match self.app.get() {
             Some(app) => open(app.clone(), service.clone()),
-            None => self.wanted.store(true, Ordering::SeqCst),
+            None => {
+                self.wanted.store(true, Ordering::SeqCst);
+                // The app may have come up meanwhile and not seen the wish.
+                if let Some(app) = self.app.get()
+                    && self.wanted.swap(false, Ordering::SeqCst)
+                {
+                    open(app.clone(), service.clone());
+                }
+            }
         }
     }
 }
@@ -105,6 +113,7 @@ pub fn run(
     let service = helper.service.clone();
     let builder = tauri::Builder::default().manage(helper).invoke_handler(tauri::generate_handler![
         commands::voices,
+        commands::notice,
         commands::built_in,
         commands::set_enabled,
         commands::rename,
