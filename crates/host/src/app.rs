@@ -1,0 +1,125 @@
+//! The tray icon and the settings window. Speech does not depend on either.
+
+use std::{
+    sync::{
+        Arc, OnceLock,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread,
+    time::Instant,
+};
+
+use bluetts_host::server::Service;
+use tauri::{
+    AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent,
+    menu::{Menu, MenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+};
+
+const WINDOW: &str = "settings";
+
+/// Asks for the window, before or after the app is up.
+#[derive(Default)]
+pub struct Window {
+    app: OnceLock<AppHandle>,
+    wanted: AtomicBool,
+}
+
+impl Window {
+    pub fn show(&self, service: &Service) {
+        match self.app.get() {
+            Some(app) => open(app.clone(), service.clone()),
+            None => self.wanted.store(true, Ordering::SeqCst),
+        }
+    }
+}
+
+/// Opens the window, or brings the open one forward. On its own thread:
+/// Windows deadlocks when a window is made from inside an event.
+fn open(app: AppHandle, service: Service) {
+    thread::spawn(move || {
+        if let Some(window) = app.get_webview_window(WINDOW) {
+            let _ = window.unminimize();
+            let _ = window.set_focus();
+            return;
+        }
+        let built = WebviewWindowBuilder::new(&app, WINDOW, WebviewUrl::App("index.html".into()))
+            .title("BlueTTS")
+            .inner_size(760.0, 680.0)
+            .build();
+        match built {
+            Ok(window) => {
+                // The helper stays while the window is open.
+                service.lifetime.lock().unwrap_or_else(std::sync::PoisonError::into_inner).busy();
+                window.on_window_event(move |event| {
+                    if let WindowEvent::Destroyed = event {
+                        service
+                            .lifetime
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .idle(Instant::now());
+                    }
+                });
+            }
+            Err(e) => eprintln!("cannot open the settings window: {e}"),
+        }
+    });
+}
+
+fn tray(app: &AppHandle, service: &Service) -> tauri::Result<()> {
+    let settings = MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&settings, &quit])?;
+    let (on_menu, on_click) = (service.clone(), service.clone());
+    let mut tray = TrayIconBuilder::new()
+        .tooltip("BlueTTS")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(move |app, event| match event.id.as_ref() {
+            "settings" => open(app.clone(), on_menu.clone()),
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(move |tray, event| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+                open(tray.app_handle().clone(), on_click.clone());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok(())
+}
+
+/// Runs the tray until Quit, or until `serving` returns. An error means there
+/// is no app, and the caller goes on serving without one.
+pub fn run(
+    window: Arc<Window>,
+    service: Service,
+    serving: thread::JoinHandle<()>,
+) -> Result<(), (tauri::Error, thread::JoinHandle<()>)> {
+    let app = match tauri::Builder::default().build(tauri::generate_context!()) {
+        Ok(app) => app,
+        Err(e) => return Err((e, serving)),
+    };
+    let handle = app.handle().clone();
+    if let Err(e) = tray(&handle, &service) {
+        eprintln!("no tray icon: {e}");
+    }
+    let _ = window.app.set(handle.clone());
+    if window.wanted.swap(false, Ordering::SeqCst) {
+        open(handle.clone(), service);
+    }
+    thread::spawn(move || {
+        let _ = serving.join();
+        handle.exit(0);
+    });
+    app.run(|_, event| {
+        // Closing the window leaves the helper running.
+        if let RunEvent::ExitRequested { code: None, api, .. } = event {
+            api.prevent_exit();
+        }
+    });
+    Ok(())
+}

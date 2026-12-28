@@ -1,4 +1,8 @@
 // The helper that loads the models and speaks for every program.
+// No console window when it is started by hand; the log takes its place.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod app;
 
 use std::{
     io::IsTerminal,
@@ -8,11 +12,12 @@ use std::{
 };
 
 use bluetts_host::{
-    lifetime::Waits,
-    server::serve,
+    server::{Service, ask_to_show, listen, serve_on},
+    settings,
     speak::{BlueSynth, LazySynth, Synth},
 };
 use windows::Win32::Foundation::HANDLE;
+use windows_registry::CURRENT_USER;
 use windows::Win32::System::Console::{STD_ERROR_HANDLE, SetStdHandle};
 
 /// Without a console, everything printed goes to `log.txt` in the data folder.
@@ -40,7 +45,20 @@ fn log_to_file() {
 
 fn main() {
     log_to_file();
-    let models = bluetts_voices::home().join("models");
+    let settings_asked = std::env::args().any(|a| a == "--settings");
+    let pipe = bluetts_protocol::pipe_name();
+    let listening = match listen(&pipe) {
+        Ok(listening) => listening,
+        Err(e) => {
+            if settings_asked && ask_to_show(&pipe).is_ok() {
+                return;
+            }
+            eprintln!("{e:#}");
+            std::process::exit(1);
+        }
+    };
+    let home = bluetts_voices::home();
+    let models = home.join("models");
     let synth = Arc::new(Mutex::new(LazySynth::new(move || {
         let started = std::time::Instant::now();
         let synth = BlueSynth::load(&models)?;
@@ -54,10 +72,36 @@ fn main() {
             eprintln!("cannot load the models: {e:#}");
         }
     });
-    // Another helper serving the pipe makes this fail, which is the single
-    // instance rule.
-    if let Err(e) = serve(&bluetts_protocol::pipe_name(), synth, Waits::default()) {
-        eprintln!("{e:#}");
-        std::process::exit(1);
+
+    let settings = settings::load(&home);
+    match std::env::current_exe() {
+        Ok(exe) => {
+            if let Err(e) = settings::set_start_at_sign_in(CURRENT_USER, &exe, settings.keep_running) {
+                eprintln!("cannot set the start at sign-in: {e}");
+            }
+        }
+        Err(e) => eprintln!("cannot find the helper's own file: {e}"),
+    }
+
+    let window = Arc::new(app::Window::default());
+    let mut service = Service::new(settings.waits());
+    let (asked, asking) = (window.clone(), service.clone());
+    // `asking` has the hook that does nothing, so the two do not hold each other.
+    service.show = Arc::new(move || asked.show(&asking));
+    if settings_asked {
+        (service.show)();
+    }
+    let serving = thread::spawn({
+        let service = service.clone();
+        move || {
+            if let Err(e) = serve_on(listening, &pipe, synth, service) {
+                eprintln!("{e:#}");
+                std::process::exit(1);
+            }
+        }
+    });
+    if let Err((e, serving)) = app::run(window, service, serving) {
+        eprintln!("no settings window: {e}");
+        let _ = serving.join();
     }
 }

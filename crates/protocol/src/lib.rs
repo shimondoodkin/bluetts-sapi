@@ -14,6 +14,8 @@ const MAX_FRAME: u32 = 16 * 1024 * 1024;
 pub enum Request {
     Hello { version: u32, voice_id: String },
     Speak(SpeakRequest),
+    /// A second launch asking the running helper to open its window.
+    Show,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -46,6 +48,7 @@ pub trait Frame: Sized {
 
 const HELLO: u8 = 1;
 const SPEAK: u8 = 2;
+const SHOW: u8 = 3;
 const AUDIO: u8 = 1;
 const EVENT: u8 = 2;
 
@@ -62,13 +65,14 @@ impl Frame for Request {
         let kind = match self {
             Request::Hello { .. } => HELLO,
             Request::Speak(_) => SPEAK,
+            Request::Show => SHOW,
         };
         Ok((kind, serde_json::to_vec(self)?.into()))
     }
 
     fn decode(kind: u8, payload: Vec<u8>) -> io::Result<Self> {
         match kind {
-            HELLO | SPEAK => json(&payload),
+            HELLO | SPEAK | SHOW => json(&payload),
             _ => Err(invalid("unknown request kind")),
         }
     }
@@ -217,6 +221,7 @@ mod tests {
                 Fragment::Silence { ms: 500 },
             ],
         }));
+        round_trip(Request::Show);
         round_trip(Reply::Audio(vec![0, 1, 255]));
         round_trip(Reply::Word { src_offset: 3, len: 4, byte_offset: 1 << 40 });
         round_trip(Reply::Bookmark { name: "x".into(), byte_offset: 9 });

@@ -20,7 +20,7 @@ use windows::Win32::Security::Authorization::{
     ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
 };
 use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
-use windows::Win32::Storage::FileSystem::{FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX};
+use windows::Win32::Storage::FileSystem::{FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX, SECURITY_IDENTIFICATION};
 use windows::Win32::System::Pipes::{
     ConnectNamedPipe, CreateNamedPipeW, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE,
     PIPE_UNLIMITED_INSTANCES, PIPE_WAIT, PeekNamedPipe,
@@ -33,6 +33,21 @@ use crate::{
 };
 
 type Shared = Arc<Mutex<Lifetime>>;
+
+/// What the pipe server shares with the rest of the helper.
+#[derive(Clone)]
+pub struct Service {
+    pub lifetime: Shared,
+    /// Opens the settings window.
+    pub show: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl Service {
+    /// A helper with no window.
+    pub fn new(waits: Waits) -> Self {
+        Self { lifetime: Arc::new(Mutex::new(Lifetime::new(waits, Instant::now()))), show: Arc::new(|| {}) }
+    }
+}
 
 fn lock<T: ?Sized>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
@@ -103,7 +118,8 @@ impl Drop for Busy {
     }
 }
 
-fn converse(mut pipe: File, synth: &Mutex<dyn Synth>, lifetime: &Shared) -> io::Result<()> {
+fn converse(mut pipe: File, synth: &Mutex<dyn Synth>, service: &Service) -> io::Result<()> {
+    let lifetime = &service.lifetime;
     let mut voice_id = None;
     loop {
         match read_frame::<Request>(&mut pipe)? {
@@ -114,6 +130,7 @@ fn converse(mut pipe: File, synth: &Mutex<dyn Synth>, lifetime: &Shared) -> io::
                 }
                 voice_id = Some(id);
             }
+            Request::Show => (service.show)(),
             Request::Speak(request) => {
                 // Read each time, so changes in the settings apply at once.
                 let catalog = bluetts_voices::load(&bluetts_voices::home());
@@ -137,9 +154,28 @@ fn converse(mut pipe: File, synth: &Mutex<dyn Synth>, lifetime: &Shared) -> io::
 
 /// Serves the pipe until nothing has used it for as long as `waits` says.
 /// Fails at once if another helper already serves `name`.
-pub fn serve(name: &str, synth: Arc<Mutex<dyn Synth>>, waits: Waits) -> anyhow::Result<()> {
-    let mut listening = instance(name, true)?;
-    let lifetime: Shared = Arc::new(Mutex::new(Lifetime::new(waits, Instant::now())));
+pub fn serve(name: &str, synth: Arc<Mutex<dyn Synth>>, service: Service) -> anyhow::Result<()> {
+    serve_on(listen(name)?, name, synth, service)
+}
+
+/// Takes the pipe. Another helper serving it makes this fail, which is the
+/// single instance rule.
+pub fn listen(name: &str) -> anyhow::Result<File> {
+    instance(name, true)
+}
+
+/// Asks the helper already serving `name` to open its window.
+pub fn ask_to_show(name: &str) -> io::Result<()> {
+    use std::os::windows::fs::OpenOptionsExt;
+    // Whoever owns the pipe may learn who we are, never act as us.
+    let mut pipe =
+        std::fs::OpenOptions::new().read(true).write(true).security_qos_flags(SECURITY_IDENTIFICATION.0).open(name)?;
+    write_frame(&mut pipe, &Request::Show)
+}
+
+/// Serves a pipe taken with [`listen`].
+pub fn serve_on(mut listening: File, name: &str, synth: Arc<Mutex<dyn Synth>>, service: Service) -> anyhow::Result<()> {
+    let lifetime = service.lifetime.clone();
     let stop = Arc::new(AtomicBool::new(false));
     let done = Arc::new(AtomicBool::new(false));
 
@@ -180,9 +216,11 @@ pub fn serve(name: &str, synth: Arc<Mutex<dyn Synth>>, waits: Waits) -> anyhow::
         lock(&lifetime).connected(Instant::now());
         let program = Program(lifetime.clone());
         let synth = synth.clone();
+        let service = service.clone();
         thread::spawn(move || {
             // The error is the program closing the pipe, which is how it aborts.
-            let _ = converse(client, &*synth, &program.0);
+            let _program = program;
+            let _ = converse(client, &*synth, &service);
         });
     };
     done.store(true, Ordering::SeqCst);

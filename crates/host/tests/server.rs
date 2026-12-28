@@ -7,7 +7,11 @@ use std::{
     time::{Duration, Instant},
 };
 
-use bluetts_host::{lifetime::Waits, server::serve, speak::{LazySynth, Synth}};
+use bluetts_host::{
+    lifetime::Waits,
+    server::{Service, serve},
+    speak::{LazySynth, Synth},
+};
 use bluetts_protocol::{Reply, Request, VERSION, read_frame, write_frame};
 use common::{FakeSynth, request, text};
 
@@ -19,7 +23,7 @@ fn pipe(test: &str) -> String {
 
 fn start(name: &str, synth: Arc<Mutex<dyn Synth>>) {
     let name = name.to_string();
-    thread::spawn(move || serve(&name, synth, NEVER).unwrap());
+    thread::spawn(move || serve(&name, synth, Service::new(NEVER)).unwrap());
 }
 
 fn connect(name: &str, voice: &str, version: u32) -> File {
@@ -137,7 +141,7 @@ fn exits_after_wait_with_no_clients() {
     let (tx, rx) = mpsc::channel();
     let waits = Waits { unused: Some(Duration::from_millis(200)), silent: Some(Duration::from_millis(400)) };
     let started = Instant::now();
-    thread::spawn(move || tx.send(serve(&name, Arc::new(Mutex::new(FakeSynth::new())), waits).is_ok()));
+    thread::spawn(move || tx.send(serve(&name, Arc::new(Mutex::new(FakeSynth::new())), Service::new(waits)).is_ok()));
     assert!(rx.recv_timeout(Duration::from_secs(3)).unwrap());
     assert!(started.elapsed() >= Duration::from_millis(200));
 }
@@ -147,7 +151,7 @@ fn a_second_helper_on_the_same_pipe_is_refused() {
     let name = pipe("second");
     start(&name, Arc::new(Mutex::new(FakeSynth::new())));
     drop(connect(&name, "noa", VERSION));
-    assert!(serve(&name, Arc::new(Mutex::new(FakeSynth::new())), NEVER).is_err());
+    assert!(serve(&name, Arc::new(Mutex::new(FakeSynth::new())), Service::new(NEVER)).is_err());
 }
 
 #[test]
@@ -160,4 +164,33 @@ fn models_missing_replies_error() {
     let (audio, end) = drain(&mut client);
     assert_eq!(audio, 0);
     assert!(matches!(end, Reply::Error(m) if m.contains("models are missing")));
+}
+
+#[test]
+fn show_calls_the_hook() {
+    let name = pipe("show");
+    let (tx, rx) = mpsc::channel();
+    let tx = Mutex::new(tx);
+    let mut service = Service::new(NEVER);
+    service.show = Arc::new(move || {
+        let _ = tx.lock().unwrap().send(());
+    });
+    let serving = name.clone();
+    thread::spawn(move || serve(&serving, Arc::new(Mutex::new(FakeSynth::new())), service).unwrap());
+    let mut client = connect(&name, "noa", VERSION);
+    bluetts_host::server::ask_to_show(&name).unwrap();
+    rx.recv_timeout(Duration::from_secs(1)).expect("the window was asked for");
+}
+
+#[test]
+fn a_busy_helper_keeps_serving() {
+    let name = pipe("busy");
+    let service = Service::new(Waits { unused: Some(Duration::from_millis(200)), silent: None });
+    let lifetime = service.lifetime.clone();
+    lifetime.lock().unwrap().busy();
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || tx.send(serve(&name, Arc::new(Mutex::new(FakeSynth::new())), service).is_ok()));
+    assert!(rx.recv_timeout(Duration::from_millis(600)).is_err(), "left while the window was open");
+    lifetime.lock().unwrap().idle(Instant::now());
+    assert!(rx.recv_timeout(Duration::from_secs(5)).unwrap());
 }

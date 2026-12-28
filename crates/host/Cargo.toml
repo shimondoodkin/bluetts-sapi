@@ -9,6 +9,7 @@ bluetts-protocol = { path = "../protocol" }
 bluetts-voices = { path = "../voices" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+tauri = { version = "2", features = ["tray-icon"] }
 windows-registry = "0.3"
 blue-rs = { git = "https://github.com/maxmelichov/MamboTTS", rev = "4cb4d479065241df852f7f6439b9855ece77dc9e" }
 # Loaded at run time, so the helper can pick an ONNX Runtime build.
@@ -24,5 +25,8 @@ windows = { version = "0.58", features = [
     "Win32_System_IO",
     "Win32_System_Pipes",
 ] }
+
+[build-dependencies]
+tauri-build = "2"
 
 [dev-dependencies]
