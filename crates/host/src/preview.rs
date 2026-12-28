@@ -11,7 +11,10 @@ use bluetts_voices::Voice;
 use windows::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_FLAGS, SND_MEMORY, SND_NODEFAULT};
 use windows::core::PCWSTR;
 
-use crate::speak::{Synth, speak};
+use crate::{
+    speak::{Synth, speak},
+    take::wav_of,
+};
 
 const HEBREW: &str = "שלום, כך נשמע הקול הזה.";
 
@@ -45,17 +48,7 @@ pub fn wav(synth: &Mutex<dyn Synth>, voice: &Voice) -> Result<Vec<u8>> {
     if let Some(message) = failure {
         bail!(message);
     }
-    let data = u32::try_from(pcm.len())?;
-    let mut wav = b"RIFF".to_vec();
-    wav.extend((36 + data).to_le_bytes());
-    // PCM, mono, 44.1 kHz, 16 bit.
-    wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
-    wav.extend(44_100u32.to_le_bytes());
-    wav.extend(88_200u32.to_le_bytes());
-    wav.extend(b"\x02\0\x10\0data");
-    wav.extend(data.to_le_bytes());
-    wav.extend(pcm);
-    Ok(wav)
+    Ok(wav_of(&pcm, 44_100))
 }
 
 /// What is playing: Windows reads it while it plays.

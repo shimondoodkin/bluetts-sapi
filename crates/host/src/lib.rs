@@ -7,6 +7,7 @@ pub mod preview;
 pub mod server;
 pub mod settings;
 pub mod speak;
+pub mod take;
 pub mod text;
 
 use std::{
