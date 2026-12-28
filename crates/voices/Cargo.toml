@@ -1,0 +1,12 @@
+[package]
+name = "bluetts-voices"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+windows = "0.58"
+windows-registry = "0.3"
