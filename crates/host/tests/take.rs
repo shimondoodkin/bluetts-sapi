@@ -38,7 +38,7 @@ fn a_take_that_will_not_do_is_refused() {
     assert!(refusal(&tone(6.0, 0.03)).contains("too quiet"));
     assert!(refusal(&silence(6.0)).contains("too quiet"));
     assert!(refusal(&[]).contains("too quiet"));
-    assert!(refusal(&[silence(3.0), tone(1.0, 0.3), silence(3.0)].concat()).contains("too short"));
+    assert!(refusal(&[silence(3.0), tone(0.7, 0.3), silence(3.0)].concat()).contains("too short"));
     let clipped: Vec<f32> = tone(6.0, 1.6).into_iter().map(|s| s.clamp(-1.0, 1.0)).collect();
     assert!(refusal(&clipped).contains("too loud"));
 }
@@ -54,8 +54,8 @@ fn one_click_does_not_make_a_take_too_loud_or_long_enough() {
 
 #[test]
 fn a_few_words_are_enough() {
-    let kept = take::check(&[silence(1.0), tone(1.8, 0.3), silence(1.0)].concat(), RATE).unwrap();
-    assert!((1.9..2.1).contains(&seconds(&kept)), "{}", seconds(&kept));
+    let kept = take::check(&[silence(1.0), tone(1.1, 0.3), silence(1.0)].concat(), RATE).unwrap();
+    assert!((1.2..1.4).contains(&seconds(&kept)), "{}", seconds(&kept));
 }
 
 #[test]

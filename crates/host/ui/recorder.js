@@ -8,14 +8,14 @@ async function record(progress, ended) {
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false },
   });
-  const context = new AudioContext({ sampleRate: RATE });
+  let context;
   const chunks = [];
   let length = 0;
   let over = false;
   const close = () => {
     over = true;
     for (const track of stream.getTracks()) track.stop();
-    context.close();
+    context?.close();
   };
   const stop = () => {
     if (over) return;
@@ -28,6 +28,7 @@ async function record(progress, ended) {
     ended(samples);
   };
   try {
+    context = new AudioContext({ sampleRate: RATE });
     await context.audioWorklet.addModule("capture.js");
     const node = new AudioWorkletNode(context, "capture", { numberOfOutputs: 0 });
     node.port.onmessage = ({ data }) => {

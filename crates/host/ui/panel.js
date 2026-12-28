@@ -98,6 +98,13 @@ for (const tab of document.querySelectorAll("nav button")) {
 let recording = null;
 let made = null;
 
+// While a voice is being made of a recording, no other can be taken.
+let making = false;
+function busy(on) {
+  making = on;
+  $("record").disabled = $("open-recorder").disabled = $("pick").disabled = on;
+}
+
 $("pick").onclick = async () => {
   cancelTake();
   const path = await invoke("pick_recording");
@@ -111,13 +118,16 @@ $("pick").onclick = async () => {
 };
 
 $("make").onclick = async () => {
+  cancelTake();
+  busy(true);
   $("make").disabled = true;
   $("make").textContent = "Making the voice…";
   const gender = document.querySelector('input[name="gender"]:checked').value;
   const voice = await attempt($("add-error"), () =>
     invoke("add_voice", { recording, name: $("new-name").value, gender }));
   $("make").textContent = "Make the voice";
-  $("make").disabled = false;
+  busy(false);
+  $("make").disabled = !recording;
   if (!voice) return;
   made = voice;
   $("made-name").textContent = `${voice.name} is ready.`;
@@ -128,7 +138,9 @@ $("make").onclick = async () => {
 };
 
 const done = () => {
+  cancelTake();
   invoke("stop_preview");
+  invoke("drop_take");
   made = recording = null;
   $("made").hidden = true;
   $("picked").textContent = $("new-name").value = "";
@@ -143,6 +155,7 @@ $("listen").onclick = async () => {
 };
 $("keep").onclick = done;
 $("discard").onclick = async () => {
+  cancelTake();
   await attempt($("add-error"), () => invoke("delete", { id: made.id }));
   done();
 };
@@ -156,19 +169,30 @@ function cancelTake() {
   taking?.cancel();
   taking = null;
   $("record").textContent = "Record";
-  $("record").disabled = false;
+  $("record").disabled = making;
   $("level").value = 0;
   $("timer").textContent = "";
+  $("record-status").textContent = "";
+}
+
+// A button loses the focus while it is off; Space must still press Stop.
+function ready(text) {
+  const button = $("record");
+  button.textContent = text;
+  button.disabled = false;
+  if (document.activeElement === document.body) button.focus();
 }
 
 function script() {
+  // So a screen reader reads it in its own language.
+  $("script").lang = $("script-language").value;
   const sentences = TEXTS[$("script-language").value][1][$("script-number").value];
   const length = Number($("script-length").value);
   // A few words stand alone; the sentences start afresh.
   $("script").textContent = sentences.slice(length > 1 ? 1 : 0, length).join(" ");
 }
 $("script-language").append(...Object.entries(TEXTS).map(([value, [textContent]]) =>
-  make("option", { value, textContent })));
+  make("option", { value, textContent, lang: value })));
 $("script-language").onchange = $("script-number").onchange = $("script-length").onchange = script;
 script();
 
@@ -179,16 +203,25 @@ $("open-recorder").onclick = () => {
 
 async function keep(samples) {
   cancelTake();
+  const mine = takes;
+  // Record stays off until the take is saved, or the two would cross.
+  $("record").disabled = true;
+  $("record-status").textContent =
+    samples.length >= LONGEST ? "Stopped at 12 seconds; that is enough." : "Recording stopped.";
   const take = await attempt($("record-error"), () => invoke("save_take", new Uint8Array(samples.buffer)));
+  // Given up meanwhile.
+  if (mine !== takes) return invoke("drop_take");
+  ready(take ? "Record again" : "Record");
   if (!take) return;
   recording = take.path;
   $("picked").textContent = `Your recording, ${take.seconds.toFixed(1)} s`;
-  $("record").textContent = "Record again";
   $("make").disabled = false;
   $("hear").hidden = false;
 }
 
-$("record").onclick = async () => {
+$("record").onclick = async (event) => {
+  // The second half of a double click is not a new wish.
+  if (event.detail > 1) return;
   if (taking) return taking.stop();
   invoke("stop_preview");
   $("record-error").textContent = "";
@@ -205,8 +238,8 @@ $("record").onclick = async () => {
     }, keep);
     if (mine !== takes) return started.cancel();
     taking = started;
-    $("record").textContent = "Stop";
-    $("record").disabled = false;
+    ready("Stop");
+    $("record-status").textContent = "Recording.";
   } catch (error) {
     cancelTake();
     $("record-error").textContent = {

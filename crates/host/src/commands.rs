@@ -123,7 +123,10 @@ pub fn add_voice(helper: State<Helper>, recording: &str, name: &str, gender: Gen
     let voice = told(helper.panel.add(&mut *cloner, recording.as_ref(), name, gender))?;
     // The user's own recording is not kept once the voice is made of it.
     if std::path::Path::new(recording) == take::path(&helper.home) {
-        told(take::drop_take(&helper.home).map_err(Into::into))?;
+        // The voice exists by now; an error here would invite a second one.
+        if let Err(e) = take::drop_take(&helper.home) {
+            eprintln!("cannot remove the take: {e}");
+        }
     }
     Ok(voice)
 }

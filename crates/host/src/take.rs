@@ -10,7 +10,7 @@ use anyhow::{Context, Result, bail};
 use bluetts_voices::write_whole;
 
 /// The model reads up to nine seconds; a few words make a voice, if a rougher one.
-const SHORTEST: f32 = 1.5;
+const SHORTEST: f32 = 1.0;
 /// The level of a stretch of sound above which someone is speaking.
 const SPEECH: f32 = 0.01;
 
@@ -37,7 +37,7 @@ pub fn check(samples: &[f32], rate: u32) -> Result<Vec<f32>> {
         bail!("the take is too loud: move back from the microphone and record again");
     }
     if (speech.len() as f32) < SHORTEST * rate as f32 {
-        bail!("the take is too short: read the whole text");
+        bail!("the take is too short: say a little more, or choose One sentence");
     }
     let margin = rate as usize / 10;
     Ok(samples[start.saturating_sub(margin)..(end + margin).min(samples.len())].to_vec())

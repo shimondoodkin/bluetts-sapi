@@ -25,7 +25,7 @@
     <div class="row">
       <button id="open-recorder">Record yourself</button>
       <button id="pick">Choose a recording…</button>
-      <span id="picked" dir="auto"></span>
+      <span id="picked" dir="auto" role="status"></span>
     </div>
     <div id="recorder" hidden>
       <div class="row">
@@ -39,13 +39,14 @@
       </div>
       <blockquote id="script" dir="auto"></blockquote>
       <p>Read it at your own pace, as you would say it to a friend, then press Stop. Small slips do not matter.
-        More words sound more like you.</p>
+        More words sound more like you. If a screen reader speaks, wear headphones so it is not recorded.</p>
       <div class="row">
         <button id="record">Record</button>
         <meter id="level" min="0" max="1" high="0.98" optimum="0.4" value="0" aria-label="Microphone level"></meter>
         <span id="timer"></span>
         <button id="hear" hidden>Listen to the take</button>
       </div>
+      <p id="record-status" role="status"></p>
       <p class="error" id="record-error" role="alert"></p>
     </div>
     <div class="row">

@@ -17,6 +17,7 @@ use tauri::{
 };
 
 use crate::commands::{self, Helper};
+use bluetts_host::take;
 
 const WINDOW: &str = "settings";
 
@@ -64,6 +65,8 @@ fn open(app: AppHandle, service: Service) {
                 window.on_window_event(move |event| {
                     if let WindowEvent::Destroyed = event {
                         preview::stop();
+                        // The user's voice is not left behind.
+                        let _ = take::drop_take(&service.home);
                         service
                             .lifetime
                             .lock()
@@ -88,7 +91,10 @@ fn tray(app: &AppHandle, service: &Service) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_menu_event(move |app, event| match event.id.as_ref() {
             "settings" => open(app.clone(), on_menu.clone()),
-            "quit" => app.exit(0),
+            "quit" => {
+                let _ = take::drop_take(&on_menu.home);
+                app.exit(0)
+            }
             _ => {}
         })
         .on_tray_icon_event(move |tray, event| {
