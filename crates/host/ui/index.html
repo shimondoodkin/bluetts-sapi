@@ -37,17 +37,28 @@
           <option value="1">A few words</option><option value="2">One sentence</option><option value="3">Two sentences</option>
         </select></label>
       </div>
+      <p id="record-status" role="status"></p>
       <blockquote id="script" dir="auto"></blockquote>
-      <p>Read it at your own pace, as you would say it to a friend, then press Stop. Small slips do not matter.
-        More words sound more like you. If a screen reader speaks, wear headphones so it is not recorded.</p>
+      <p>Read it at your own pace, then press Stop. Small slips do not matter.</p>
       <div class="row">
         <button id="record">Record</button>
         <meter id="level" min="0" max="1" high="0.98" optimum="0.4" value="0" aria-label="Microphone level"></meter>
         <span id="timer"></span>
         <button id="hear" hidden>Listen to the take</button>
       </div>
-      <p id="record-status" role="status"></p>
       <p class="error" id="record-error" role="alert"></p>
+      <h3>For a voice that sounds like you</h3>
+      <ul>
+        <li><strong>At least 6 seconds</strong>, up to 9. Read slowly, or choose Two sentences.</li>
+        <li><strong>No echo.</strong> A room with a bed, sofa, curtains or clothes works well, or a parked car.
+          Avoid bare walls, kitchens and bathrooms.</li>
+        <li><strong>Quiet.</strong> Close the window and switch off fans and music.</li>
+        <li><strong>Close to the microphone</strong>, a hand or two away. A wired headset microphone is better than
+          the laptop's own; a Bluetooth headset is worse.</li>
+        <li><strong>Your voice's sound and pitch are copied, not your mood.</strong> A smile, your speed and your
+          emphasis mostly do not carry over.</li>
+        <li>If a screen reader speaks, wear headphones so it is not recorded.</li>
+      </ul>
     </div>
     <div class="row">
       <label>Name <input id="new-name" dir="auto" maxlength="60"></label>

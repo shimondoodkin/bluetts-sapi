@@ -170,6 +170,7 @@ function cancelTake() {
   taking = null;
   $("record").textContent = "Record";
   $("record").disabled = making;
+  $("recorder").classList.remove("live");
   $("level").value = 0;
   $("timer").textContent = "";
   $("record-status").textContent = "";
@@ -214,7 +215,8 @@ async function keep(samples) {
   ready(take ? "Record again" : "Record");
   if (!take) return;
   recording = take.path;
-  $("picked").textContent = `Your recording, ${take.seconds.toFixed(1)} s`;
+  const better = take.seconds < 6 ? ". 6 seconds or more sounds much more like you." : "";
+  $("picked").textContent = `Your recording, ${take.seconds.toFixed(1)} s${better}`;
   $("make").disabled = false;
   $("hear").hidden = false;
 }
@@ -231,15 +233,28 @@ $("record").onclick = async (event) => {
   recording = null;
   $("picked").textContent = "";
   const mine = ++takes;
+  $("record-status").textContent = "Starting the microphone… wait.";
+  let loudest = 0;
   try {
     const started = await record((seconds, peak) => {
-      $("level").value = peak;
+      // The first sound means it is really listening.
+      if (!$("recorder").classList.contains("live")) {
+        $("recorder").classList.add("live");
+        $("record-status").textContent = "Recording. Speak now.";
+      }
+      // The square root, so a quiet microphone visibly moves it too.
+      $("level").value = Math.sqrt(peak);
       $("timer").textContent = `${seconds.toFixed(1)} s`;
+      loudest = Math.max(loudest, peak);
+      if (seconds > 3 && loudest < 0.02) {
+        $("record-error").textContent = "I can hardly hear you. Come closer, or check which microphone Windows uses.";
+      } else if (loudest >= 0.02) {
+        $("record-error").textContent = "";
+      }
     }, keep);
     if (mine !== takes) return started.cancel();
     taking = started;
     ready("Stop");
-    $("record-status").textContent = "Recording.";
   } catch (error) {
     cancelTake();
     $("record-error").textContent = {

@@ -29,6 +29,11 @@ recording of about ten seconds (WAV, MP3, FLAC, OGG or M4A); use only voices you
 have permission to copy. Changes reach programs the next time they list voices,
 with no administrator prompt.
 
+For a voice that sounds like you: record at least 6 seconds (up to 9), in a room
+without echo (soft furnishings, or a parked car), with little noise, close to the
+microphone; a wired headset microphone beats a laptop's own or a Bluetooth one.
+The voice's sound and pitch are copied; a smile, speed and emphasis mostly not.
+
 ## Build and try
 
 Needs the folders `MamboTTS`, `bluetts-models` and `phonikud-tts-sapi` (for ONNX
