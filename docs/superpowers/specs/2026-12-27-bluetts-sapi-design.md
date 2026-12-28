@@ -43,8 +43,10 @@ voices, non-Windows platforms, and an HTTP server.
   SHA-256 sums and the on-disk layout `blue-rs` expects (about 740 MB; the reference encoder,
   136 MB, is separate).
 - Voices are JSON files tied to one checkpoint (`"model"`). Old LightBlue voices do not work.
-- Licences: RenikudPlus is CC BY 4.0 (attribution needed); the audio decoder is an OpenRAIL-M
-  derivative (use restrictions travel with it). Both are shown in the installer and the panel.
+- Licences (the bundle's `LICENSES.md`): the audio decoder is an OpenRAIL-M derivative (its use
+  restrictions travel with it); German and Italian lexicons are CC BY-SA; the voices are CC BY
+  4.0; polyg2p is Apache-2.0. The bundle calls the RenikudPlus weights Apache-2.0 while its code
+  repository says CC BY 4.0, so attribute it either way. Shown in the installer and the panel.
 
 ## Approaches
 
@@ -190,6 +192,22 @@ A Tauri window in the helper (web view, so Hebrew displays right to left correct
 - Models missing: speaking fails with a SAPI error and the tray shows "Download models".
 - Helper crash: the current request fails; the next one starts it again.
 - A recording under 1 s or unreadable: the panel shows why and saves nothing.
+
+## Our model repository
+
+The app downloads from our own Hugging Face model repository, not from upstream's.
+
+- It holds exactly the files the app needs, in the layout `blue-rs` reads, gathered from
+  `notmax123/BlueV3-onnx` and `notmax123/RenikudPlus` at the revisions `mambotts-registry` pins.
+  Upstream squashes its history, so old revisions can stop resolving.
+- It carries every licence file and notice from upstream, and a model card naming the sources and
+  revisions.
+- A script in our repository builds the folder and uploads it. The app pins a revision and checks
+  SHA-256.
+- The files start as unchanged copies. Changed models (for example slimmed graphs) are added only
+  after they are compared with the originals.
+- The owner logs in to Hugging Face on their own machine; the token is never stored in the
+  repository.
 
 ## Calls made for you (change any)
 
