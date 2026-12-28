@@ -1,6 +1,6 @@
 use std::{fs, path::PathBuf};
 
-use bluetts_host::panel::Panel;
+use bluetts_host::panel::{Cloner, Panel};
 use bluetts_voices::{Gender, Voice};
 use windows_registry::CURRENT_USER;
 
@@ -128,4 +128,85 @@ fn a_damaged_catalog_is_kept_before_saving() {
     f.panel.set_enabled("lily", true).unwrap();
     assert_eq!(fs::read_to_string(f.home.join("voices.json.bad")).unwrap(), "{ oops");
     assert!(f.voice("lily").enabled);
+}
+
+/// Stands for the reference encoder.
+struct Fake {
+    fail: bool,
+    calls: u32,
+}
+
+impl Cloner for Fake {
+    fn style(&mut self, bytes: Vec<u8>, extension: Option<&str>) -> anyhow::Result<serde_json::Value> {
+        self.calls += 1;
+        if self.fail {
+            anyhow::bail!("this file is not audio");
+        }
+        assert_eq!((bytes.as_slice(), extension), (b"sound".as_slice(), Some("wav")));
+        Ok(serde_json::json!({ "made": self.calls }))
+    }
+}
+
+const WORKS: Fake = Fake { fail: false, calls: 0 };
+
+impl Fixture {
+    fn recording(&self) -> PathBuf {
+        let file = self.home.join("me.wav");
+        fs::write(&file, "sound").unwrap();
+        file
+    }
+}
+
+#[test]
+fn a_hebrew_name_gets_a_safe_id() {
+    let f = Fixture::new("hebrew");
+    let voice = f.panel.add(&mut { WORKS }, &f.recording(), " נועה שלי ", Gender::Female).unwrap();
+    assert_eq!((voice.id.as_str(), voice.name.as_str()), ("voice", "נועה שלי"));
+    assert_eq!(voice.file, "voice.json");
+    assert!(voice.enabled);
+    assert_eq!(f.voice("voice"), voice);
+    assert_eq!(f.token("voice").as_deref(), Some("BlueTTS נועה שלי"));
+    let style = fs::read_to_string(f.home.join("voices").join("voice.json")).unwrap();
+    assert_eq!(style, r#"{"made":1}"#);
+}
+
+#[test]
+fn the_same_name_twice_gives_two_voices() {
+    let f = Fixture::new("twice");
+    let mut cloner = WORKS;
+    let ids: Vec<String> = (0..2)
+        .map(|_| f.panel.add(&mut cloner, &f.recording(), "Dana", Gender::Female).unwrap().id)
+        .collect();
+    assert_eq!(ids, ["dana", "dana-2"]);
+    assert!(f.token("dana").is_some() && f.token("dana-2").is_some());
+}
+
+#[test]
+fn a_name_like_a_built_in_does_not_replace_it() {
+    let f = Fixture::new("noa");
+    let voice = f.panel.add(&mut { WORKS }, &f.recording(), "Noa", Gender::Female).unwrap();
+    assert_eq!(voice.id, "noa-2");
+    assert_eq!(f.voice("noa").file, "noa.json");
+}
+
+#[test]
+fn a_failed_recording_saves_nothing() {
+    let f = Fixture::new("failed");
+    let before = f.panel.list();
+    let e = f.panel.add(&mut Fake { fail: true, calls: 0 }, &f.recording(), "Dana", Gender::Male).unwrap_err();
+    assert!(format!("{e:#}").contains("not audio"), "{e:#}");
+    assert_eq!(f.panel.list(), before);
+    assert!(!f.home.join("voices").join("dana.json").exists());
+    assert!(!f.home.join("voices.json").exists());
+}
+
+#[test]
+fn a_huge_file_is_refused_before_it_is_read() {
+    let f = Fixture::new("huge");
+    let file = f.home.join("huge.wav");
+    fs::File::create(&file).unwrap().set_len(101 * 1024 * 1024).unwrap();
+    let mut cloner = WORKS;
+    let e = f.panel.add(&mut cloner, &file, "Dana", Gender::Male).unwrap_err();
+    assert!(e.to_string().contains("100 MB"), "{e}");
+    assert_eq!(cloner.calls, 0);
 }

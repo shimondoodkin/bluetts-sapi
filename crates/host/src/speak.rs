@@ -1,5 +1,6 @@
 //! Turns one request into audio and events.
 
+use std::time::SystemTime;
 use std::{
     collections::{BTreeMap, HashMap},
     io,
@@ -49,7 +50,8 @@ pub struct BlueSynth {
     tts: BlueTts,
     phonemizer: Phonemizer,
     models: PathBuf,
-    styles: HashMap<PathBuf, VoiceStyle>,
+    /// Voices already read, with the time their file had then.
+    styles: HashMap<PathBuf, (Option<SystemTime>, VoiceStyle)>,
     said: Vec<Spoken>,
 }
 
@@ -89,8 +91,10 @@ impl Synth for BlueSynth {
         if !path.is_file() {
             path = bluetts_voices::home().join("voices").join(&voice.file);
         }
-        if !self.styles.contains_key(&path) {
-            self.styles.insert(path.clone(), VoiceStyle::from_json(&path)?);
+        // A deleted voice's id, and so its file name, can be used again.
+        let changed = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+        if self.styles.get(&path).is_none_or(|(read, _)| *read != changed) {
+            self.styles.insert(path.clone(), (changed, VoiceStyle::from_json(&path)?));
         }
         let options = SynthesisOptions {
             lang: Language::try_from(lang)?.code().to_owned(),
@@ -103,7 +107,7 @@ impl Synth for BlueSynth {
         self.tts.synthesize_text_streaming_with_info(
             &mut self.phonemizer,
             text,
-            &self.styles[&path],
+            &self.styles[&path].1,
             options,
             |piece, info| {
                 // The piece starts with the silence that joins it to the last.

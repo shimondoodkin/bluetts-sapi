@@ -3,15 +3,55 @@
 
 use std::{
     fs,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{Mutex, PoisonError},
 };
 
 use anyhow::{Context, Result, bail};
-use bluetts_voices::{Catalog, Voice, tokens};
+use blue_rs::clone::{READ_SECONDS, ReferenceEncoder, decode_audio, voice_payload};
+use bluetts_voices::{Catalog, Gender, Voice, tokens};
+use serde_json::{Value, json};
 
 /// The languages Latin-script text can be read in.
 pub const LATIN: [&str; 5] = ["en", "de", "es", "it", "ru"];
+
+/// The largest recording that is opened at all.
+const LARGEST: u64 = 100 * 1024 * 1024;
+
+/// Makes the style of a voice, the contents of its file, from a recording.
+pub trait Cloner: Send {
+    fn style(&mut self, bytes: Vec<u8>, extension: Option<&str>) -> Result<Value>;
+}
+
+/// The bundle's reference encoder, loaded for the first voice added.
+pub struct BlueCloner {
+    models: PathBuf,
+    encoder: Option<ReferenceEncoder>,
+}
+
+impl BlueCloner {
+    pub fn new(models: PathBuf) -> Self {
+        Self { models, encoder: None }
+    }
+}
+
+impl Cloner for BlueCloner {
+    fn style(&mut self, bytes: Vec<u8>, extension: Option<&str>) -> Result<Value> {
+        let mut clip = decode_audio(bytes, extension)?;
+        // The model reads about the first nine seconds; resampling an hour of
+        // recording to throw it away takes minutes.
+        clip.samples.truncate((READ_SECONDS as usize + 3) * clip.sample_rate as usize);
+        let encoder = match &mut self.encoder {
+            Some(encoder) => encoder,
+            empty => {
+                crate::init_ort()?;
+                empty.insert(ReferenceEncoder::from_dir(&self.models)?)
+            }
+        };
+        let style = encoder.style_from_clip(&clip)?;
+        Ok(voice_payload(&style, json!({}), json!({})))
+    }
+}
 
 pub struct Panel {
     home: PathBuf,
@@ -27,6 +67,44 @@ impl Panel {
 
     pub fn list(&self) -> Vec<Voice> {
         bluetts_voices::load(&self.home).voices
+    }
+
+    /// Makes a voice from a recording and switches it on. Nothing is saved
+    /// unless all of it works.
+    pub fn add(&self, cloner: &mut dyn Cloner, recording: &Path, name: &str, gender: Gender) -> Result<Voice> {
+        let name = usable_name(name)?;
+        let size = fs::metadata(recording).with_context(|| format!("open {}", recording.display()))?.len();
+        if size > LARGEST {
+            bail!("the file is larger than 100 MB; cut about ten seconds out of it");
+        }
+        let bytes = fs::read(recording).with_context(|| format!("read {}", recording.display()))?;
+        let style = cloner.style(bytes, recording.extension().and_then(|e| e.to_str()))?;
+        let folder = self.home.join("voices");
+        fs::create_dir_all(&folder).context("make the voices folder")?;
+        let mut voice = Voice {
+            id: String::new(),
+            name,
+            gender,
+            file: String::new(),
+            enabled: true,
+            speed: 1.0,
+            latin_lang: "en".into(),
+        };
+        let added = self.change(|c| {
+            voice.id = unused_id(c, &folder, &voice.name);
+            voice.file = format!("{}.json", voice.id);
+            fs::write(folder.join(&voice.file), serde_json::to_vec(&style)?).context("save the voice")?;
+            c.voices.push(voice.clone());
+            Ok(())
+        });
+        if let Err(e) = added {
+            // Nothing lists the file, so it would only be left over.
+            if !voice.file.is_empty() && !self.list().iter().any(|v| v.id == voice.id) {
+                let _ = fs::remove_file(folder.join(&voice.file));
+            }
+            return Err(e);
+        }
+        Ok(voice)
     }
 
     pub fn set_enabled(&self, id: &str, enabled: bool) -> Result<()> {
@@ -89,6 +167,23 @@ impl Panel {
         tokens::sync(&catalog, &self.token_root, &format!("{{{}}}", tokens::ENGINE_CLSID))
             .context("tell programs about the voices")
     }
+}
+
+/// The name's ASCII letters and digits, numbered until no voice or voice file
+/// has it.
+fn unused_id(catalog: &Catalog, folder: &Path, name: &str) -> String {
+    let plain: String =
+        name.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_lowercase()).collect();
+    let base = if plain.is_empty() { "voice".to_owned() } else { plain };
+    let taken = |id: &str| {
+        bluetts_voices::is_built_in(id)
+            || catalog.voices.iter().any(|v| v.id.eq_ignore_ascii_case(id))
+            || folder.join(format!("{id}.json")).exists()
+    };
+    std::iter::once(base.clone())
+        .chain((2..).map(|n| format!("{base}-{n}")))
+        .find(|id| !taken(id))
+        .expect("there is always another number")
 }
 
 /// A name a voice can be given: it becomes a registry value.
