@@ -26,6 +26,12 @@ if ($Action -eq 'List') {
     $names | ForEach-Object { "  $_" }
     $missing = @('BlueTTS Noa', 'BlueTTS Adam') | Where-Object { $names -notcontains $_ }
     if ($missing) { "FAIL ($bits-bit): missing $($missing -join ', ')"; exit 1 }
+    # Chrome and Edge read the OneCore voice category instead.
+    $category = New-Object -ComObject SAPI.SpObjectTokenCategory
+    $category.SetId('HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Speech_OneCore\Voices', $false)
+    $names = @($category.EnumerateTokens() | ForEach-Object { $_.GetDescription() })
+    $missing = @('BlueTTS Noa', 'BlueTTS Adam') | Where-Object { $names -notcontains $_ }
+    if ($missing) { "FAIL ($bits-bit): Chrome and Edge do not see $($missing -join ', ')"; exit 1 }
     "PASS ($bits-bit): List"
     exit 0
 }

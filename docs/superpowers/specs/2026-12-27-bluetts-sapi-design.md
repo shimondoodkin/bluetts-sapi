@@ -86,6 +86,8 @@ The DLL links no ONNX Runtime and loads no model.
 ### Voice list
 
 - Registered under `HKLM\...\Speech\Voices\TokenEnums` in both the 64-bit and 32-bit views.
+- The list is registered in both voice categories, `Speech` and `Speech_OneCore`:
+  Chrome and Edge read only the second.
 - Each token is a key under `HKCU\Software\BlueTTS\Voices`, mirrored from
   `%LOCALAPPDATA%\BlueTTS\voices.json` (the catalog) each time voices are listed, so programs can
   reopen a saved voice. Listing voices never starts the helper and never returns an error: a bad

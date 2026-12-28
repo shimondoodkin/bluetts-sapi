@@ -12,15 +12,33 @@ use windows::Win32::System::LibraryLoader::{
     GetModuleFileNameW, GetModuleHandleExW,
 };
 use windows::core::{GUID, HRESULT, IUnknown, Interface, PCWSTR, implement};
-use windows_registry::LOCAL_MACHINE;
+use windows_registry::{Key, LOCAL_MACHINE};
 
 pub const ENGINE_CLSID: GUID = GUID::from_u128(0xC8711049_BCA1_47EB_BFA0_A5D626E74FED);
 pub const ENGINE_CLSID_STR: &str = "C8711049-BCA1-47EB-BFA0-A5D626E74FED";
 pub const ENUM_CLSID: GUID = GUID::from_u128(0x2588FBFE_9930_4F34_B73F_FD2EA39FFD50);
 const ENUM_CLSID_STR: &str = "2588FBFE-9930-4F34-B73F-FD2EA39FFD50";
 
-/// HKLM; Windows redirects it for the 32-bit DLL, so each view gets its own.
-const ENUM_KEY: &str = r"SOFTWARE\Microsoft\Speech\Voices\TokenEnums\BlueTTS";
+/// The voice list goes in both of Windows' voice categories: most programs read
+/// `Speech`, but Chrome and Edge read only `Speech_OneCore`. Under HKLM, which
+/// Windows redirects for the 32-bit DLL, so each view gets its own.
+const ENUM_KEYS: [&str; 2] = [
+    r"SOFTWARE\Microsoft\Speech\Voices\TokenEnums\BlueTTS",
+    r"SOFTWARE\Microsoft\Speech_OneCore\Voices\TokenEnums\BlueTTS",
+];
+
+fn list_voices(root: &Key) -> windows::core::Result<()> {
+    for path in ENUM_KEYS {
+        root.create(path)?.set_string("CLSID", &format!("{{{ENUM_CLSID_STR}}}"))?;
+    }
+    Ok(())
+}
+
+fn unlist_voices(root: &Key) {
+    for path in ENUM_KEYS {
+        let _ = root.remove_tree(path);
+    }
+}
 
 /// Makes the voice list or a voice, whichever it was built for.
 #[implement(IClassFactory)]
@@ -93,7 +111,7 @@ pub extern "system" fn DllRegisterServer() -> HRESULT {
 
 #[unsafe(no_mangle)]
 pub extern "system" fn DllUnregisterServer() -> HRESULT {
-    let _ = LOCAL_MACHINE.remove_tree(ENUM_KEY);
+    unlist_voices(LOCAL_MACHINE);
     for clsid in [ENGINE_CLSID_STR, ENUM_CLSID_STR] {
         let _ = LOCAL_MACHINE.remove_tree(format!(r"SOFTWARE\Classes\CLSID\{{{clsid}}}"));
     }
@@ -109,8 +127,7 @@ fn register() -> windows::core::Result<()> {
         server.set_string("", &dll)?;
         server.set_string("ThreadingModel", "Both")?;
     }
-    LOCAL_MACHINE.create(ENUM_KEY)?.set_string("CLSID", &format!("{{{ENUM_CLSID_STR}}}"))?;
-    Ok(())
+    list_voices(LOCAL_MACHINE)
 }
 
 /// Full path of this DLL.
@@ -127,4 +144,30 @@ pub fn dll_path() -> Option<String> {
         GetModuleFileNameW(module, &mut buffer) as usize
     };
     (length > 0).then(|| String::from_utf16_lossy(&buffer[..length]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows_registry::CURRENT_USER;
+
+    #[test]
+    fn the_voice_list_is_in_both_of_windows_voice_categories() {
+        let path = format!(r"Software\BlueTTS\Test{}", std::process::id());
+        let root = CURRENT_USER.create(&path).unwrap();
+        list_voices(&root).unwrap();
+        // Chrome and Edge read only the OneCore one; most programs only the other.
+        for category in ["Speech", "Speech_OneCore"] {
+            let key = root
+                .open(format!(r"SOFTWARE\Microsoft\{category}\Voices\TokenEnums\BlueTTS"))
+                .unwrap_or_else(|e| panic!("{category}: {e}"));
+            assert_eq!(key.get_string("CLSID").unwrap(), format!("{{{ENUM_CLSID_STR}}}"));
+        }
+        unlist_voices(&root);
+        for category in ["Speech", "Speech_OneCore"] {
+            let gone = root.open(format!(r"SOFTWARE\Microsoft\{category}\Voices\TokenEnums\BlueTTS"));
+            assert!(gone.is_err(), "{category} still listed");
+        }
+        CURRENT_USER.remove_tree(&path).unwrap();
+    }
 }
