@@ -170,10 +170,16 @@ function cancelTake() {
   taking = null;
   $("record").textContent = "Record";
   $("record").disabled = making;
-  $("recorder").classList.remove("live");
+  waiting(false);
   $("level").value = 0;
   $("timer").textContent = "";
   $("record-status").textContent = "";
+}
+
+// "Wait…" stands where the level bar is until the microphone has settled.
+function waiting(on) {
+  $("wait").hidden = !on;
+  $("level").hidden = on;
 }
 
 // A button loses the focus while it is off; Space must still press Stop.
@@ -208,7 +214,7 @@ async function keep(samples) {
   // Record stays off until the take is saved, or the two would cross.
   $("record").disabled = true;
   $("record-status").textContent =
-    samples.length >= LONGEST ? "Stopped at 12 seconds; that is enough." : "Recording stopped.";
+    samples.length >= LONGEST ? "Stopped: that is enough." : "Recording stopped.";
   const take = await attempt($("record-error"), () => invoke("save_take", new Uint8Array(samples.buffer)));
   // Given up meanwhile.
   if (mine !== takes) return invoke("drop_take");
@@ -233,20 +239,22 @@ $("record").onclick = async (event) => {
   recording = null;
   $("picked").textContent = "";
   const mine = ++takes;
-  $("record-status").textContent = "Starting the microphone… wait.";
+  waiting(true);
+  $("record-status").textContent = "Wait.";
   let loudest = 0;
   try {
     const started = await record((seconds, peak) => {
-      // The first sound means it is really listening.
-      if (!$("recorder").classList.contains("live")) {
-        $("recorder").classList.add("live");
+      // A microphone can lose its first second: it records from the start, but
+      // the person is asked to wait until it has surely settled.
+      if (seconds >= WARMUP && !$("wait").hidden) {
+        waiting(false);
         $("record-status").textContent = "Recording. Speak now.";
       }
       // The square root, so a quiet microphone visibly moves it too.
       $("level").value = Math.sqrt(peak);
-      $("timer").textContent = `${seconds.toFixed(1)} s`;
+      $("timer").textContent = seconds < WARMUP ? "" : `${(seconds - WARMUP).toFixed(1)} s`;
       loudest = Math.max(loudest, peak);
-      if (seconds > 3 && loudest < 0.02) {
+      if (seconds > WARMUP + 3 && loudest < 0.02) {
         $("record-error").textContent = "I can hardly hear you. Come closer, or check which microphone Windows uses.";
       } else if (loudest >= 0.02) {
         $("record-error").textContent = "";

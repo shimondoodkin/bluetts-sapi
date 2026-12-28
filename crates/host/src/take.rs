@@ -14,7 +14,7 @@ const SHORTEST: f32 = 1.0;
 /// The level of a stretch of sound above which someone is speaking.
 const SPEECH: f32 = 0.01;
 
-/// The speech in `samples`, with a tenth of a second of what surrounds it.
+/// The speech in `samples`, with a little of what surrounds it.
 /// Fails, saying why, on a take that would make a poor voice.
 pub fn check(samples: &[f32], rate: u32) -> Result<Vec<f32>> {
     // 20 ms stretches; three loud ones in a row, so a click is not speech.
@@ -39,8 +39,9 @@ pub fn check(samples: &[f32], rate: u32) -> Result<Vec<f32>> {
     if (speech.len() as f32) < SHORTEST * rate as f32 {
         bail!("the take is too short: say a little more, or choose One sentence");
     }
-    let margin = rate as usize / 10;
-    Ok(samples[start.saturating_sub(margin)..(end + margin).min(samples.len())].to_vec())
+    // A soft first sound is under the level of speech, so more stays before.
+    let (before, after) = (rate as usize * 2 / 5, rate as usize / 5);
+    Ok(samples[start.saturating_sub(before)..(end + after).min(samples.len())].to_vec())
 }
 
 /// A mono 16-bit WAV file of `pcm` at `rate`.

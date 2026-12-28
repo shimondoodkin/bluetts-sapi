@@ -23,14 +23,23 @@ fn refusal(samples: &[f32]) -> String {
 #[test]
 fn silence_around_the_speech_is_cut() {
     let kept = take::check(&[silence(2.0), tone(5.0, 0.3), silence(1.5)].concat(), RATE).unwrap();
-    // A tenth of a second stays on each side.
-    assert!((5.1..5.3).contains(&seconds(&kept)), "{}", seconds(&kept));
+    // Some of it stays: more before, where soft first sounds are.
+    assert!((5.5..5.7).contains(&seconds(&kept)), "{}", seconds(&kept));
 }
 
 #[test]
 fn faint_noise_counts_as_silence() {
     let kept = take::check(&[tone(2.0, 0.005), tone(4.0, 0.4), tone(2.0, 0.005)].concat(), RATE).unwrap();
-    assert!((4.1..4.3).contains(&seconds(&kept)), "{}", seconds(&kept));
+    assert!((4.5..4.7).contains(&seconds(&kept)), "{}", seconds(&kept));
+}
+
+#[test]
+fn a_soft_beginning_is_kept() {
+    // Under the level that counts as speech, as a "h" into a quiet microphone is.
+    let samples = [silence(1.0), tone(0.3, 0.008), tone(3.0, 0.3), silence(1.0)].concat();
+    let kept = take::check(&samples, RATE).unwrap();
+    let soft = kept.iter().position(|s| s.abs() > 0.02).unwrap();
+    assert!(soft as f32 / RATE as f32 >= 0.3, "{soft}");
 }
 
 #[test]
@@ -49,13 +58,13 @@ fn one_click_does_not_make_a_take_too_loud_or_long_enough() {
     let at = samples.len() - RATE as usize;
     samples[at] = 1.0;
     let kept = take::check(&samples, RATE).unwrap();
-    assert!(seconds(&kept) < 5.3, "{}", seconds(&kept));
+    assert!(seconds(&kept) < 5.7, "{}", seconds(&kept));
 }
 
 #[test]
 fn a_few_words_are_enough() {
     let kept = take::check(&[silence(1.0), tone(1.1, 0.3), silence(1.0)].concat(), RATE).unwrap();
-    assert!((1.2..1.4).contains(&seconds(&kept)), "{}", seconds(&kept));
+    assert!((1.6..1.8).contains(&seconds(&kept)), "{}", seconds(&kept));
 }
 
 #[test]

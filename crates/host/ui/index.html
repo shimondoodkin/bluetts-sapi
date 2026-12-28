@@ -37,15 +37,16 @@
           <option value="1">A few words</option><option value="2">One sentence</option><option value="3">Two sentences</option>
         </select></label>
       </div>
-      <p id="record-status" role="status"></p>
       <blockquote id="script" dir="auto"></blockquote>
       <p>Read it at your own pace, then press Stop. Small slips do not matter.</p>
       <div class="row">
         <button id="record">Record</button>
+        <span id="wait" hidden>Wait…</span>
         <meter id="level" min="0" max="1" high="0.98" optimum="0.4" value="0" aria-label="Microphone level"></meter>
         <span id="timer"></span>
         <button id="hear" hidden>Listen to the take</button>
       </div>
+      <p id="record-status" class="heard" role="status"></p>
       <p class="error" id="record-error" role="alert"></p>
       <h3>For a voice that sounds like you</h3>
       <ul>

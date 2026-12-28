@@ -1,6 +1,8 @@
-// The microphone: 44.1 kHz mono, as it sounds, for at most twelve seconds.
+// The microphone: 44.1 kHz mono, as it sounds. The first WARMUP seconds are for
+// it to settle, and twelve more for reading.
 const RATE = 44100;
-const LONGEST = 12 * RATE;
+const WARMUP = 1.5;
+const LONGEST = (WARMUP + 12) * RATE;
 
 // Calls `progress(seconds, peak)` while recording and `ended(samples)` when it
 // stops by itself or `stop()` is called. `cancel()` ends it with nothing.
