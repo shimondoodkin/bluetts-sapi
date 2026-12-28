@@ -11,4 +11,14 @@ blue-rs = { git = "https://github.com/maxmelichov/MamboTTS", rev = "4cb4d4790652
 # Loaded at run time, so the helper can pick an ONNX Runtime build.
 ort = { version = "=2.0.0-rc.11", features = ["load-dynamic"] }
 
+windows = { version = "0.58", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Console",
+    "Win32_System_IO",
+    "Win32_System_Pipes",
+] }
+
 [dev-dependencies]

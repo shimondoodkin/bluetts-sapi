@@ -1,4 +1,5 @@
 //! A synthesizer that needs no models: 100 samples of 0.5 per character.
+#![allow(dead_code)] // each test file uses part of this
 
 use bluetts_host::speak::Synth;
 use bluetts_protocol::{Fragment, SpeakRequest};

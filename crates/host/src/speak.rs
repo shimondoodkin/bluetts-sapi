@@ -1,11 +1,11 @@
 //! Turns one request into audio and events.
 
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     io,
     panic::{AssertUnwindSafe, catch_unwind},
     path::{Path, PathBuf},
-    sync::{Mutex, PoisonError},
+    sync::{Condvar, Mutex, PoisonError},
 };
 
 use anyhow::{Context, anyhow};
@@ -85,6 +85,72 @@ impl Synth for BlueSynth {
     }
 }
 
+type Loader = Box<dyn FnMut() -> anyhow::Result<Box<dyn Synth>> + Send>;
+
+/// A synthesizer loaded when first needed. A failed load is tried again on the
+/// next sentence, so models downloaded meanwhile are picked up.
+pub struct LazySynth {
+    load: Loader,
+    loaded: Option<Box<dyn Synth>>,
+}
+
+impl LazySynth {
+    pub fn new(load: impl FnMut() -> anyhow::Result<Box<dyn Synth>> + Send + 'static) -> Self {
+        Self { load: Box::new(load), loaded: None }
+    }
+
+    pub fn load(&mut self) -> anyhow::Result<&mut Box<dyn Synth>> {
+        if self.loaded.is_none() {
+            self.loaded = Some((self.load)()?);
+        }
+        self.loaded.as_mut().context("not loaded")
+    }
+}
+
+impl Synth for LazySynth {
+    fn synth(
+        &mut self,
+        text: &str,
+        lang: &str,
+        voice: &Voice,
+        speed: f64,
+        on_chunk: &mut dyn FnMut(&[f32]) -> anyhow::Result<()>,
+    ) -> anyhow::Result<()> {
+        self.load()?.synth(text, lang, voice, speed, on_chunk)
+    }
+}
+
+/// First come, first served for one engine. A plain mutex lets the thread that
+/// just released it take it again, so one program could starve another.
+struct Turn(usize);
+
+/// Per engine: the next ticket, and the ticket being served.
+static QUEUES: Mutex<BTreeMap<usize, (u64, u64)>> = Mutex::new(BTreeMap::new());
+static TURNS: Condvar = Condvar::new();
+
+impl Turn {
+    fn take(engine: usize) -> Self {
+        let mut queues = QUEUES.lock().unwrap_or_else(PoisonError::into_inner);
+        let queue = queues.entry(engine).or_default();
+        let ticket = queue.0;
+        queue.0 += 1;
+        while queues.get(&engine).is_some_and(|q| q.1 != ticket) {
+            queues = TURNS.wait(queues).unwrap_or_else(PoisonError::into_inner);
+        }
+        Turn(engine)
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        let mut queues = QUEUES.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(queue) = queues.get_mut(&self.0) {
+            queue.1 += 1;
+        }
+        TURNS.notify_all();
+    }
+}
+
 struct Writer<'a> {
     out: &'a mut dyn FnMut(Reply) -> io::Result<()>,
     bytes: u64,
@@ -106,7 +172,8 @@ fn synthesize(
     sentence: &Sentence,
     speed: f64,
 ) -> anyhow::Result<Vec<f32>> {
-    // The lock is held for one sentence: programs speaking at once take turns.
+    // One sentence per turn: programs speaking at once alternate.
+    let _turn = Turn::take(std::ptr::from_ref(synth).cast::<u8>() as usize);
     let mut synth = synth.lock().unwrap_or_else(PoisonError::into_inner);
     let mut audio = Vec::new();
     catch_unwind(AssertUnwindSafe(|| {
