@@ -211,6 +211,20 @@ and its workflow are dropped.
 - The owner logs in to Hugging Face on their own machine; the token is never stored in the
   repository.
 
+## Computers without internet
+
+A guide, `docs/offline-install.md`, written last, when the real files and screens exist:
+
+1. On a computer with internet, download the app installer, any runtime installers, and the model
+   folder from our Hugging Face repository.
+2. Carry them over (USB drive or network share).
+3. Run the installers, then in the panel choose **Use an existing folder**. The panel checks every
+   file's size and SHA-256 and names anything missing or damaged, without going online.
+
+The guide also lists what else must be carried: the full-size model for the modes that need it,
+the reference encoder for voice cloning, the WebView2 offline installer if Windows lacks it, and
+CUDA 12 and cuDNN 9 for CUDA. Nothing in the app needs the internet once the files are in place.
+
 ## Calls made for you (change any)
 
 - **Programs covered:** ordinary desktop programs of the signed-in user, including ones run as
@@ -245,6 +259,7 @@ and its workflow are dropped.
 5. Model download and installer.
 6. GPU run modes (DirectML, CUDA, OpenVINO, the author's engine), the runtime installers and
    their workflows, and the speed test.
+7. The offline install guide, tried on a computer with its network off.
 
 ## Left to the builder
 
