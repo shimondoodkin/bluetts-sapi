@@ -77,7 +77,7 @@ program (32/64-bit)
 | `voices` crate | Read and write the voice catalog | nothing Windows-specific |
 | `sapi-dll` crate (x86, x64) | Token enumerator, `ISpTTSEngine`, pipe client | `protocol`, `voices` |
 | `host` crate (x64) | Run workers that load models and speak; clone, download, panel | `protocol`, `voices`, `blue-rs` (git, pinned commit) |
-| installer (NSIS) | Copy files, register both DLLs | |
+| installers (NSIS) and GitHub Actions | App installer (copies files, registers both DLLs), models, one installer per extra runtime | the old workflows as a starting point |
 
 The DLL links no ONNX Runtime and loads no model.
 
@@ -101,7 +101,8 @@ optional override on each voice.
 | CPU, int8 (default; ships with the models) | CPU | none |
 | CPU, full size | CPU | full-size step model, about 256 MB |
 | GPU, DirectML | any DirectX 12 card, chosen from a list: text encoder, step model, vocoder | the same |
-| GPU, CUDA | NVIDIA cards: text encoder, step model, vocoder | the same, plus the CUDA build of ONNX Runtime; the user installs CUDA 12 and cuDNN 9 |
+| GPU, CUDA | NVIDIA cards: text encoder, step model, vocoder | the same, plus the CUDA runtime installer; the user installs CUDA 12 and cuDNN 9 |
+| OpenVINO | Intel CPU, GPU or NPU | the same, plus the OpenVINO runtime installer |
 | GPU, author's engine | step model on the GPU (wgpu), the rest on CPU | the same |
 
 - **Test speed** in the panel speaks one sample with every mode, shows the time of each and marks
@@ -112,18 +113,14 @@ optional override on each voice.
   below. The ONNX Runtime shipped is the DirectML build, which also runs the CPU modes.
 - A process can load only one build of ONNX Runtime, so the helper runs the models in worker
   processes, one per runtime in use. This also keeps a GPU driver crash away from the helper.
-- CUDA: the panel downloads the CUDA build of ONNX Runtime when the user picks the mode, checks
-  for the NVIDIA libraries, and says which are missing with a link. The same `blue-rs` change
-  covers it. Not yet measured.
-
-Measured 2026-12-28 on one laptop (GTX 1650 Ti held at low clocks), step model only, 8 steps:
-
-| Speech | CPU int8 | CPU full | DirectML full | Author's engine |
-|---|---|---|---|---|
-| 2.9 s | 0.3 s | 0.6 s | 0.3 s | 1.1 s |
-| 11.9 s | 1.1 s | 2.9 s | 0.9 s | 3.7 s |
-
-int8 and full size sounded the same to the user.
+- Extra runtimes are separate downloads, as in the old engine's releases: GitHub Actions builds
+  `...-ORT-CUDA.exe` and `...-ORT-OpenVINO.exe` and attaches them to the release. The app
+  installer carries the DirectML build only.
+- Each runtime installs into its own folder (`runtimes\cuda`, `runtimes\openvino`) and no longer
+  overwrites the default `onnxruntime.dll`, so several can be installed at once.
+- The panel shows which runtimes are installed. For a missing one it links to the download, and
+  for CUDA it says which NVIDIA libraries are missing. The same `blue-rs` change covers all of
+  them. CUDA and OpenVINO are not yet measured.
 
 ### Speaking
 
@@ -173,7 +170,7 @@ A Tauri window in the helper (web view, so Hebrew displays right to left correct
   cannot build or speak correctly at all, stop and revisit the design. "Upstream" means
   MamboTTS's `blue-rs`; it follows BlueTTS.
 - **Speed:** int8 on the CPU is the default. Other run modes are the user's choice (below).
-  CUDA is in the first version. OpenVINO is not.
+  CUDA and OpenVINO are in the first version, as separate runtime downloads.
 
 ## Testing
 
@@ -193,7 +190,8 @@ A Tauri window in the helper (web view, so Hebrew displays right to left correct
 3. SAPI DLL.
 4. Panel and cloning.
 5. Model download and installer.
-6. GPU run modes (DirectML, CUDA, the author's engine) and the speed test.
+6. GPU run modes (DirectML, CUDA, OpenVINO, the author's engine), the runtime installers and
+   their workflows, and the speed test.
 
 ## Left to the builder
 
