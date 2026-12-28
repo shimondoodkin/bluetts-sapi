@@ -1,21 +1,29 @@
-# Copies the built DLLs to dev\bin and registers them for 64-bit and 32-bit
-# programs. Needs an administrator. -Unregister removes the registration.
+# Copies the builds to dev\bin, registers the DLL for 64-bit and 32-bit
+# programs and links the developer models into %LOCALAPPDATA%\BlueTTS.
+# Needs an administrator. -Unregister removes the registration and the link.
 #Requires -RunAsAdministrator
 param([switch]$Unregister)
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot
 
-foreach ($target in @(
-        @{ Arch = 'x64'; Triple = 'x86_64-pc-windows-msvc'; Regsvr = "$env:SystemRoot\System32\regsvr32.exe" },
-        @{ Arch = 'x86'; Triple = 'i686-pc-windows-msvc'; Regsvr = "$env:SystemRoot\SysWOW64\regsvr32.exe" })) {
-    $folder = Join-Path $repo "dev\bin\$($target.Arch)"
-    $dll = Join-Path $folder 'bluetts_sapi.dll'
-    if (-not $Unregister) {
-        $built = Join-Path $repo "target\$($target.Triple)\release\bluetts_sapi.dll"
-        if (-not (Test-Path $built)) { throw "not built: $built" }
-        New-Item -ItemType Directory -Force $folder | Out-Null
-        Copy-Item $built $dll -Force
+$data = Join-Path $env:LOCALAPPDATA 'BlueTTS'
+$link = Join-Path $data 'models'
+if (-not $Unregister) {
+    & (Join-Path $PSScriptRoot 'stage.ps1')
+    # Until there is a downloader, programs use the developer models.
+    if (-not (Test-Path $link)) {
+        New-Item -ItemType Directory -Force $data | Out-Null
+        New-Item -ItemType Junction -Path $link -Target (Join-Path $repo 'dev\models') | Out-Null
+        "models linked: $link"
     }
+} elseif ((Test-Path $link) -and (Get-Item $link).LinkType -eq 'Junction') {
+    (Get-Item $link).Delete()   # the link only, never what it points to
+}
+
+foreach ($target in @(
+        @{ Arch = 'x64'; Regsvr = "$env:SystemRoot\System32\regsvr32.exe" },
+        @{ Arch = 'x86'; Regsvr = "$env:SystemRoot\SysWOW64\regsvr32.exe" })) {
+    $dll = Join-Path $repo "dev\bin\$($target.Arch)\bluetts_sapi.dll"
     $arguments = @('/s')
     if ($Unregister) { $arguments += '/u' }
     $arguments += "`"$dll`""

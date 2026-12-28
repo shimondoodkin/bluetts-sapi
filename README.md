@@ -1,0 +1,58 @@
+# BlueTTS for Windows (SAPI 5)
+
+The six-language BlueTTS voices in any Windows program that uses SAPI 5, 32-bit
+or 64-bit. In progress: the voices speak; the settings panel, GPU run modes,
+model download and installer are still to come (see `docs/superpowers/`).
+
+## Parts
+
+| Folder | What it is |
+|---|---|
+| `crates/sapi-dll` | what programs load: the voice list and the SAPI engine |
+| `crates/host` | `bluetts-host.exe`, which loads the models once and speaks for every program |
+| `crates/protocol`, `crates/voices` | the pipe between them, and the voice catalog |
+
+The helper starts when a program selects a voice and leaves 2 minutes after the
+last program disconnects, or after 10 minutes of silence.
+
+## Build and try
+
+Needs the folders `MamboTTS`, `bluetts-models` and `phonikud-tts-sapi` (for ONNX
+Runtime) beside this one.
+
+```powershell
+pwsh -File scripts\dev-models.ps1
+```
+```powershell
+cargo build --release -p bluetts-host
+```
+```powershell
+foreach ($t in 'x86_64','i686') { cargo build --release -p bluetts-sapi --example probe --target "$t-pc-windows-msvc"; cargo build --release -p bluetts-sapi --target "$t-pc-windows-msvc" }
+```
+
+Test through SAPI without an administrator (registers for your user during the
+test only), in 64-bit and then 32-bit PowerShell:
+
+```powershell
+pwsh -File scripts\stage.ps1; pwsh -File scripts\sapi-test.ps1 -Action All -Local
+```
+```powershell
+C:\Windows\SysWOW64\WindowsPowerShell\v1.0\powershell.exe -ExecutionPolicy Bypass -File scripts\sapi-test.ps1 -Action All -Local
+```
+
+Make the voices appear in programs (administrator):
+
+```powershell
+pwsh -File scripts\register.ps1
+```
+
+Rust tests: `cargo test --release` (set `BLUETTS_ORT_DLL` to an
+`onnxruntime.dll`); `-- --include-ignored` adds the ones that need the models.
+
+Logs: `%LOCALAPPDATA%\BlueTTS\log.txt`.
+
+## Measured
+
+On an 8-thread laptop CPU, int8 step model: the helper loads all models,
+including the Hebrew one, in about 3.4 s (files already cached) and then holds
+about 600 MB.

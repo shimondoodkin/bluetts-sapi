@@ -14,7 +14,7 @@ use bluetts_protocol::{Reply, Request, SpeakRequest, VERSION, pipe_name, read_fr
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::System::Pipes::PeekNamedPipe;
 use windows::Win32::System::Threading::{
-    CREATE_NO_WINDOW, CreateProcessW, PROCESS_INFORMATION, STARTUPINFOW,
+    CreateProcessW, DETACHED_PROCESS, PROCESS_INFORMATION, STARTUPINFOW,
 };
 use windows::core::{HSTRING, PCWSTR};
 
@@ -66,7 +66,8 @@ fn start(helper: &PathBuf) -> windows::core::Result<()> {
             None,
             None,
             false,
-            CREATE_NO_WINDOW,
+            // No console at all, so the helper writes its log file.
+            DETACHED_PROCESS,
             None,
             folder.as_ref().map_or(PCWSTR::null(), |f| PCWSTR(f.as_ptr())),
             &startup,
