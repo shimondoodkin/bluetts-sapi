@@ -1,5 +1,6 @@
 //! The per-user named pipe programs speak through.
 
+use std::path::PathBuf;
 use std::{
     fs::File,
     io,
@@ -37,6 +38,8 @@ type Shared = Arc<Mutex<Lifetime>>;
 /// What the pipe server shares with the rest of the helper.
 #[derive(Clone)]
 pub struct Service {
+    /// Where the voice list is.
+    pub home: PathBuf,
     pub lifetime: Shared,
     /// Opens the settings window.
     pub show: Arc<dyn Fn() + Send + Sync>,
@@ -45,7 +48,7 @@ pub struct Service {
 impl Service {
     /// A helper with no window.
     pub fn new(waits: Waits) -> Self {
-        Self { lifetime: Arc::new(Mutex::new(Lifetime::new(waits, Instant::now()))), show: Arc::new(|| {}) }
+        Self { home: bluetts_voices::home(), lifetime: Arc::new(Mutex::new(Lifetime::new(waits, Instant::now()))), show: Arc::new(|| {}) }
     }
 }
 
@@ -133,9 +136,9 @@ fn converse(mut pipe: File, synth: &Mutex<dyn Synth>, service: &Service) -> io::
             Request::Show => (service.show)(),
             Request::Speak(request) => {
                 // Read each time, so changes in the settings apply at once.
-                let catalog = bluetts_voices::load(&bluetts_voices::home());
+                let catalog = bluetts_voices::load(&service.home);
                 let voice: Option<Voice> =
-                    catalog.voices.into_iter().find(|v| Some(&v.id) == voice_id.as_ref());
+                    catalog.voices.into_iter().find(|v| v.enabled && Some(&v.id) == voice_id.as_ref());
                 let Some(voice) = voice else {
                     return write_frame(&mut pipe, &Reply::Error("there is no such voice".into()));
                 };

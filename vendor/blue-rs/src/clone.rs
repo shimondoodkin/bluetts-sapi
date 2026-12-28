@@ -93,6 +93,12 @@ impl Clip {
 /// 32768`), and the channels are averaged in float32 as numpy's
 /// `wav.mean(axis=1)` averages them.
 pub fn decode_audio(bytes: Vec<u8>, extension: Option<&str>) -> Result<Clip> {
+    decode_audio_start(bytes, extension, f64::INFINITY)
+}
+
+/// [`decode_audio`], stopping once about `seconds` are decoded, so a long
+/// recording is never held whole.
+pub fn decode_audio_start(bytes: Vec<u8>, extension: Option<&str>, seconds: f64) -> Result<Clip> {
     let mut hint = Hint::new();
     if let Some(extension) = extension {
         hint.with_extension(extension);
@@ -144,6 +150,9 @@ pub fn decode_audio(bytes: Vec<u8>, extension: Option<&str>) -> Result<Clip> {
         let mut buffer = SampleBuffer::<f32>::new(decoded.capacity() as u64, spec);
         buffer.copy_interleaved_ref(decoded);
         interleaved.extend_from_slice(buffer.samples());
+        if interleaved.len() as f64 >= seconds * f64::from(sample_rate) * channels as f64 {
+            break;
+        }
     }
     if sample_rate == 0 || channels == 0 {
         bail!("the audio has no sample rate or channels");

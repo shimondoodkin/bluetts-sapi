@@ -21,9 +21,16 @@ fn pipe(test: &str) -> String {
     format!(r"\\.\pipe\bluetts-test-{}-{test}", std::process::id())
 }
 
+/// A data folder of the tests' own, so the user's voices do not decide them.
+fn service(waits: Waits) -> Service {
+    let mut service = Service::new(waits);
+    service.home = std::env::temp_dir().join(format!("bluetts-server-{}", std::process::id()));
+    service
+}
+
 fn start(name: &str, synth: Arc<Mutex<dyn Synth>>) {
     let name = name.to_string();
-    thread::spawn(move || serve(&name, synth, Service::new(NEVER)).unwrap());
+    thread::spawn(move || serve(&name, synth, service(NEVER)).unwrap());
 }
 
 fn connect(name: &str, voice: &str, version: u32) -> File {
@@ -193,4 +200,13 @@ fn a_busy_helper_keeps_serving() {
     assert!(rx.recv_timeout(Duration::from_millis(600)).is_err(), "left while the window was open");
     lifetime.lock().unwrap().idle(Instant::now());
     assert!(rx.recv_timeout(Duration::from_secs(5)).unwrap());
+}
+
+#[test]
+fn a_voice_that_is_switched_off_does_not_speak() {
+    let name = pipe("off");
+    start(&name, Arc::new(Mutex::new(FakeSynth::new())));
+    let mut client = connect(&name, "lily", VERSION);
+    speak(&mut client, "one two three");
+    assert!(matches!(drain(&mut client), (0, Reply::Error(_))));
 }

@@ -10,3 +10,5 @@ layers as extra outputs, and `ChunkInfo::alignment` carries what they showed on
 the last step. Without it (another model, or the GPU engine) it is `None`.
 The change is in `src/lib.rs` and `src/align.rs`. When updating the copy,
 reapply those two.
+
+- `src/clone.rs`: `decode_audio_start` decodes only the first seconds of a recording.

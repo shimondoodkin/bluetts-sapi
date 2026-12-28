@@ -3,12 +3,13 @@
 
 use std::{
     fs,
+    panic::{AssertUnwindSafe, catch_unwind},
     path::{Path, PathBuf},
     sync::{Mutex, PoisonError},
 };
 
 use anyhow::{Context, Result, bail};
-use blue_rs::clone::{READ_SECONDS, ReferenceEncoder, decode_audio, voice_payload};
+use blue_rs::clone::{Clip, READ_SECONDS, ReferenceEncoder, decode_audio_start, voice_payload};
 use bluetts_voices::{Catalog, Gender, Voice, tokens};
 use serde_json::{Value, json};
 
@@ -37,10 +38,7 @@ impl BlueCloner {
 
 impl Cloner for BlueCloner {
     fn style(&mut self, bytes: Vec<u8>, extension: Option<&str>) -> Result<Value> {
-        let mut clip = decode_audio(bytes, extension)?;
-        // The model reads about the first nine seconds; resampling an hour of
-        // recording to throw it away takes minutes.
-        clip.samples.truncate((READ_SECONDS as usize + 3) * clip.sample_rate as usize);
+        let clip = recording(bytes, extension)?;
         let encoder = match &mut self.encoder {
             Some(encoder) => encoder,
             empty => {
@@ -51,6 +49,23 @@ impl Cloner for BlueCloner {
         let style = encoder.style_from_clip(&clip)?;
         Ok(voice_payload(&style, json!({}), json!({})))
     }
+}
+
+/// The part of a recording the model reads: it takes about the first nine
+/// seconds.
+pub fn recording(bytes: Vec<u8>, extension: Option<&str>) -> Result<Clip> {
+    let clip = decode_audio_start(bytes, extension, READ_SECONDS + 3.0)?;
+    // Resampling to 44.1 kHz needs memory by the product of the two rates'
+    // reduced terms: nothing for the usual rates, gigabytes for odd ones.
+    let (mut common, mut rest) = (44_100u64, u64::from(clip.sample_rate));
+    while rest != 0 {
+        (common, rest) = (rest, common % rest);
+    }
+    let cost = (44_100 / common) * (u64::from(clip.sample_rate) / common);
+    if cost > 200_000 {
+        bail!("a recording at {} samples a second cannot be used; save it at 44100 or 48000", clip.sample_rate);
+    }
+    Ok(clip)
 }
 
 pub struct Panel {
@@ -78,7 +93,10 @@ impl Panel {
             bail!("the file is larger than 100 MB; cut about ten seconds out of it");
         }
         let bytes = fs::read(recording).with_context(|| format!("read {}", recording.display()))?;
-        let style = cloner.style(bytes, recording.extension().and_then(|e| e.to_str()))?;
+        let extension = recording.extension().and_then(|e| e.to_str());
+        // A damaged file must end in a message, not in silence.
+        let style = catch_unwind(AssertUnwindSafe(|| cloner.style(bytes, extension)))
+            .map_err(|_| anyhow::anyhow!("this recording cannot be read"))??;
         let folder = self.home.join("voices");
         fs::create_dir_all(&folder).context("make the voices folder")?;
         let mut voice = Voice {
@@ -156,10 +174,11 @@ impl Panel {
 
     fn change(&self, apply: impl FnOnce(&mut Catalog) -> Result<()>) -> Result<()> {
         let _one = self.changing.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut catalog = bluetts_voices::load(&self.home);
+        // A list that cannot be read now must not be replaced by the default.
+        let (mut catalog, whole) = bluetts_voices::open(&self.home).context("cannot read the voice list")?;
         apply(&mut catalog)?;
-        // What could not be read is about to be written over.
-        if !bluetts_voices::whole(&self.home) {
+        // What could not be understood is about to be written over.
+        if !whole {
             fs::copy(self.home.join("voices.json"), self.home.join("voices.json.bad"))
                 .context("keep a copy of the damaged voice list")?;
         }

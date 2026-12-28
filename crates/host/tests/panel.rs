@@ -1,6 +1,6 @@
 use std::{fs, path::PathBuf};
 
-use bluetts_host::panel::{Cloner, Panel};
+use bluetts_host::panel::{Cloner, Panel, recording};
 use bluetts_voices::{Gender, Voice};
 use windows_registry::CURRENT_USER;
 
@@ -209,4 +209,62 @@ fn a_huge_file_is_refused_before_it_is_read() {
     let e = f.panel.add(&mut cloner, &file, "Dana", Gender::Male).unwrap_err();
     assert!(e.to_string().contains("100 MB"), "{e}");
     assert_eq!(cloner.calls, 0);
+}
+
+fn silence(rate: u32, seconds: u32) -> Vec<u8> {
+    let data = rate * seconds * 2;
+    let mut wav = b"RIFF".to_vec();
+    wav.extend((36 + data).to_le_bytes());
+    wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+    wav.extend(rate.to_le_bytes());
+    wav.extend((rate * 2).to_le_bytes());
+    wav.extend(b"\x02\0\x10\0data");
+    wav.extend(data.to_le_bytes());
+    wav.resize(wav.len() + data as usize, 0);
+    wav
+}
+
+#[test]
+fn only_the_start_of_a_long_recording_is_decoded() {
+    let clip = recording(silence(8_000, 600), Some("wav")).unwrap();
+    let seconds = clip.samples.len() as f64 / 8_000.0;
+    assert!((9.0..14.0).contains(&seconds), "{seconds}");
+    assert!(clip.samples.capacity() < 8_000 * 60, "the whole file was held: {}", clip.samples.capacity());
+}
+
+#[test]
+fn a_sample_rate_that_would_take_gigabytes_is_refused() {
+    let e = recording(silence(44_101, 2), Some("wav")).unwrap_err();
+    assert!(e.to_string().contains("44101"), "{e}");
+    assert!(recording(silence(48_000, 2), Some("wav")).is_ok());
+}
+
+struct Crashes;
+
+impl Cloner for Crashes {
+    fn style(&mut self, _: Vec<u8>, _: Option<&str>) -> anyhow::Result<serde_json::Value> {
+        panic!("decoder bug")
+    }
+}
+
+#[test]
+fn a_recording_that_crashes_the_reader_gives_a_message() {
+    let f = Fixture::new("crash");
+    let e = f.panel.add(&mut Crashes, &f.recording(), "Dana", Gender::Male).unwrap_err();
+    assert!(e.to_string().contains("cannot be read"), "{e}");
+    assert!(!f.home.join("voices.json").exists());
+}
+
+#[test]
+fn a_list_that_cannot_be_read_is_not_written_over() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let f = Fixture::new("locked");
+    f.cloned("dana");
+    let list = f.home.join("voices.json");
+    let before = fs::read(&list).unwrap();
+    let held = fs::OpenOptions::new().read(true).share_mode(0).open(&list).unwrap();
+    let e = f.panel.set_enabled("lily", true).unwrap_err();
+    assert!(format!("{e:#}").contains("read the voice list"), "{e:#}");
+    drop(held);
+    assert_eq!(fs::read(&list).unwrap(), before);
 }

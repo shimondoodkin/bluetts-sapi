@@ -107,40 +107,40 @@ fn usable(v: &Voice) -> bool {
     plain(&v.id) && plain(&v.file)
 }
 
-/// Never fails: a missing or unreadable catalog is the default one, and an entry
-/// that cannot be used is left out. Every built-in voice is always listed.
-pub fn load(home: &Path) -> Catalog {
+/// The catalog, and whether all of the file is in it, so that saving it loses
+/// nothing. A missing file is the default catalog; a file that is there but
+/// cannot be read is an error. An entry that cannot be used is left out, and
+/// every built-in voice is always listed.
+pub fn open(home: &Path) -> io::Result<(Catalog, bool)> {
     #[derive(Deserialize)]
     struct Raw {
         voices: Vec<serde_json::Value>,
     }
-    let raw = fs::read(home.join("voices.json"))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<Raw>(&bytes).ok());
-    let Some(raw) = raw else { return defaults() };
+    let bytes = match fs::read(home.join("voices.json")) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok((defaults(), true)),
+        Err(e) => return Err(e),
+    };
+    let Ok(raw) = serde_json::from_slice::<Raw>(&bytes) else { return Ok((defaults(), false)) };
+    let entries = raw.voices.len();
     let mut voices: Vec<Voice> = raw
         .voices
         .into_iter()
         .filter_map(|v| serde_json::from_value::<Voice>(v).ok())
         .filter(usable)
         .collect();
+    let whole = voices.len() == entries;
     for v in BUILT_IN {
         if !voices.iter().any(|saved| saved.id.eq_ignore_ascii_case(v.0)) {
             voices.push(built_in(v));
         }
     }
-    Catalog { voices }
+    Ok((Catalog { voices }, whole))
 }
 
-/// Whether [`load`] can use everything in the file, so saving over it loses
-/// nothing. A missing file is whole.
-pub fn whole(home: &Path) -> bool {
-    let Ok(bytes) = fs::read(home.join("voices.json")) else { return true };
-    let usable_entry = |v: &serde_json::Value| {
-        serde_json::from_value::<Voice>(v.clone()).is_ok_and(|v| usable(&v))
-    };
-    serde_json::from_slice::<serde_json::Value>(&bytes)
-        .is_ok_and(|file| file["voices"].as_array().is_some_and(|v| v.iter().all(usable_entry)))
+/// [`open`] for readers: never fails, an unreadable file is the default.
+pub fn load(home: &Path) -> Catalog {
+    open(home).map_or_else(|_| defaults(), |(catalog, _)| catalog)
 }
 
 /// Writes beside the catalog and renames over it, so readers see a whole file.
