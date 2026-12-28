@@ -37,7 +37,7 @@ voices, non-Windows platforms, and an HTTP server.
 
 - `blue-rs` (github.com/maxmelichov/MamboTTS, `crates/blue-rs`, MIT) is the author's Rust port:
   text handling, G2P, inference, streaming by chunk, voice cloning from an audio file, optional GPU
-  (wgpu: DX12/Vulkan). It reports no word timings. Its README says golden tests check the text
+  (wgpu: DX12/Vulkan, full-size model only). It reports no word timings. Its README says golden tests check the text
   stages against the Python reference. Not yet built or run here.
 - Models: `notmax123/BlueV3-onnx`. MamboTTS's `mambotts-registry` crate lists the files, sizes,
   SHA-256 sums and the on-disk layout `blue-rs` expects (about 740 MB; the reference encoder,
@@ -118,13 +118,12 @@ A Tauri window in the helper (web view, so Hebrew displays right to left correct
 - **Add voice:** pick WAV, MP3, FLAC, OGG or M4A (about 10 s; the first 9 s are used), name it,
   preview, save. A note says to use only voices you have permission to copy.
 - **Models:** download with progress, resume and checksum; or point at an existing folder.
-- **General:** GPU on/off (off by default), start at sign-in, licences.
+- **General:** start at sign-in, licences.
 
 ### Errors
 
 - Models missing: speaking fails with a SAPI error and the tray shows "Download models".
 - Helper crash: the current request fails; the next one starts it again.
-- GPU fails to open: CPU is used (`blue-rs` behaviour) and the panel says so.
 - A recording under 1 s or unreadable: the panel shows why and saves nothing.
 
 ## Calls made for you (change any)
@@ -137,9 +136,10 @@ A Tauri window in the helper (web view, so Hebrew displays right to left correct
 - **If `blue-rs` falls short:** fix it in a small fork, pinned, and offer the fix upstream. If it
   cannot build or speak correctly at all, stop and revisit the design. "Upstream" means
   MamboTTS's `blue-rs`; it follows BlueTTS.
-- **Speed:** `blue-rs` as it is (int8 step model on CPU, optional GPU). The first check measures
-  time to first audio; no further optimisation work is planned. CUDA, OpenVINO and DirectML
-  builds from the old engine are dropped.
+- **Speed:** ship and use the int8 step model (decided), on the CPU. No GPU option in the first
+  version: int8 runs slower on the GPU, and the GPU paths need the full-size model as well.
+  Measured 2026-12-28, step model only, 8 steps: 2.9 s of speech in 0.3 s, 11.9 s in 1.1 s.
+  CUDA, OpenVINO and DirectML builds from the old engine are dropped.
 
 ## Testing
 
