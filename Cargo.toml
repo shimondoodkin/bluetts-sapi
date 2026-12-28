@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/host", "crates/voices"]
+members = ["crates/host", "crates/sapi-dll", "crates/voices"]
 
 [workspace.package]
 edition = "2024"

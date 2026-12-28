@@ -1,0 +1,19 @@
+[package]
+name = "bluetts-sapi"
+edition.workspace = true
+version.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+bluetts-voices = { path = "../voices" }
+windows = { version = "0.58", features = [
+    "implement",
+    "Win32_Foundation",
+    "Win32_Media_Speech",
+    "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+] }
+windows-core = "0.58"
+windows-registry = "0.3"

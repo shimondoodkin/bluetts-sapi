@@ -86,9 +86,10 @@ The DLL links no ONNX Runtime and loads no model.
 ### Voice list
 
 - Registered under `HKLM\...\Speech\Voices\TokenEnums` in both the 64-bit and 32-bit views.
-- Tokens are built in memory from `%LOCALAPPDATA%\BlueTTS\voices.json` (the catalog) and the voice
-  files. Listing voices never starts the helper and never returns an error: a bad entry is skipped
-  and logged, and a missing catalog gives the two default voices.
+- Each token is a key under `HKCU\Software\BlueTTS\Voices`, mirrored from
+  `%LOCALAPPDATA%\BlueTTS\voices.json` (the catalog) each time voices are listed, so programs can
+  reopen a saved voice. Listing voices never starts the helper and never returns an error: a bad
+  entry is skipped and logged, and a missing catalog gives the two default voices.
 - A voice's ID is fixed when it is created; renaming changes only the display name, so programs
   keep their selection.
 - Each voice advertises all six languages.

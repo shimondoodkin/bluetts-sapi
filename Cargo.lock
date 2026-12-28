@@ -162,6 +162,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bluetts-sapi"
+version = "0.1.0"
+dependencies = [
+ "bluetts-voices",
+ "windows 0.58.0",
+ "windows-core 0.58.0",
+ "windows-registry",
+]
+
+[[package]]
 name = "bluetts-voices"
 version = "0.1.0"
 dependencies = [
