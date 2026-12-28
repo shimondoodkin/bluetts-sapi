@@ -1,5 +1,7 @@
 //! The BlueTTS helper: loads the models and speaks.
 
+pub mod text;
+
 use std::{
     path::{Path, PathBuf},
     sync::OnceLock,
