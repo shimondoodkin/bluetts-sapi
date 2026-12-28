@@ -15,7 +15,7 @@ use std::{
 use anyhow::{Context, bail};
 use bluetts_protocol::{Reply, Request, VERSION, read_frame, user_sid, write_frame};
 use bluetts_voices::Voice;
-use windows::Win32::Foundation::{ERROR_PIPE_CONNECTED, HLOCAL, LocalFree};
+use windows::Win32::Foundation::{ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, HLOCAL, LocalFree};
 use windows::Win32::Security::Authorization::{
     ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
 };
@@ -168,9 +168,21 @@ pub fn listen(name: &str) -> anyhow::Result<File> {
 pub fn ask_to_show(name: &str) -> io::Result<()> {
     use std::os::windows::fs::OpenOptionsExt;
     // Whoever owns the pipe may learn who we are, never act as us.
-    let mut pipe =
-        std::fs::OpenOptions::new().read(true).write(true).security_qos_flags(SECURITY_IDENTIFICATION.0).open(name)?;
-    write_frame(&mut pipe, &Request::Show)
+    let mut open = std::fs::OpenOptions::new();
+    open.read(true).write(true).security_qos_flags(SECURITY_IDENTIFICATION.0);
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let mut pipe = loop {
+        match open.open(name) {
+            // The helper is between taking one program and offering the next.
+            Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY.0 as i32) && Instant::now() < deadline => {
+                thread::sleep(Duration::from_millis(10));
+            }
+            opened => break opened?,
+        }
+    };
+    write_frame(&mut pipe, &Request::Show)?;
+    // Closing at once could lose the message before it is read.
+    pipe.sync_all()
 }
 
 /// Serves a pipe taken with [`listen`].

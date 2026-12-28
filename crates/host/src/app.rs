@@ -9,12 +9,14 @@ use std::{
     time::Instant,
 };
 
-use bluetts_host::server::Service;
+use bluetts_host::{preview, server::Service};
 use tauri::{
     AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent,
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
+
+use crate::commands::{self, Helper};
 
 const WINDOW: &str = "settings";
 
@@ -53,6 +55,7 @@ fn open(app: AppHandle, service: Service) {
                 service.lifetime.lock().unwrap_or_else(std::sync::PoisonError::into_inner).busy();
                 window.on_window_event(move |event| {
                     if let WindowEvent::Destroyed = event {
+                        preview::stop();
                         service
                             .lifetime
                             .lock()
@@ -96,10 +99,26 @@ fn tray(app: &AppHandle, service: &Service) -> tauri::Result<()> {
 /// is no app, and the caller goes on serving without one.
 pub fn run(
     window: Arc<Window>,
-    service: Service,
+    helper: Helper,
     serving: thread::JoinHandle<()>,
 ) -> Result<(), (tauri::Error, thread::JoinHandle<()>)> {
-    let app = match tauri::Builder::default().build(tauri::generate_context!()) {
+    let service = helper.service.clone();
+    let builder = tauri::Builder::default().manage(helper).invoke_handler(tauri::generate_handler![
+        commands::voices,
+        commands::built_in,
+        commands::set_enabled,
+        commands::rename,
+        commands::set_speed,
+        commands::set_latin,
+        commands::delete,
+        commands::pick_recording,
+        commands::add_voice,
+        commands::preview_voice,
+        commands::stop_preview,
+        commands::get_settings,
+        commands::set_settings,
+    ]);
+    let app = match builder.build(tauri::generate_context!()) {
         Ok(app) => app,
         Err(e) => return Err((e, serving)),
     };

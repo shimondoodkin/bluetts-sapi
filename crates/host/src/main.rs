@@ -3,6 +3,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod commands;
 
 use std::{
     io::IsTerminal,
@@ -12,6 +13,7 @@ use std::{
 };
 
 use bluetts_host::{
+    panel::{BlueCloner, Panel},
     server::{Service, ask_to_show, listen, serve_on},
     settings,
     speak::{BlueSynth, LazySynth, Synth},
@@ -91,6 +93,13 @@ fn main() {
     if settings_asked {
         (service.show)();
     }
+    let helper = commands::Helper {
+        panel: Panel::new(home.clone(), bluetts_voices::tokens::ROOT.into()),
+        cloner: Mutex::new(BlueCloner::new(home.join("models"))),
+        synth: synth.clone(),
+        home,
+        service: service.clone(),
+    };
     let serving = thread::spawn({
         let service = service.clone();
         move || {
@@ -100,7 +109,7 @@ fn main() {
             }
         }
     });
-    if let Err((e, serving)) = app::run(window, service, serving) {
+    if let Err((e, serving)) = app::run(window, helper, serving) {
         eprintln!("no settings window: {e}");
         let _ = serving.join();
     }

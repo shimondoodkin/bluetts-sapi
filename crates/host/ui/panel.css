@@ -1,0 +1,20 @@
+:root { color-scheme: light dark; --line: #8884; --blue: #1e64c8; }
+body { font: 14px/1.5 "Segoe UI", sans-serif; margin: 0; padding: 0 20px 20px; }
+nav { display: flex; gap: 4px; border-bottom: 1px solid var(--line); position: sticky; top: 0;
+  background: Canvas; padding-top: 10px; }
+nav button { border: 0; background: none; padding: 8px 14px; font: inherit; cursor: pointer;
+  border-bottom: 2px solid transparent; }
+nav button.on { border-bottom-color: var(--blue); font-weight: 600; }
+button, input, select { font: inherit; }
+ul#list { list-style: none; padding: 0; }
+ul#list li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0;
+  border-bottom: 1px solid var(--line); }
+ul#list input[type="text"] { flex: 1; min-width: 120px; }
+input[type="range"] { width: 100px; }
+.speed { width: 3em; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 12px 0; }
+#general > label { display: block; margin: 14px 0; }
+.note { font-weight: 600; }
+.error { color: #d33; margin: 4px 0; }
+.error:empty { display: none; }
+[hidden] { display: none !important; }

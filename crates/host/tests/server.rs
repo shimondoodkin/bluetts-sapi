@@ -177,7 +177,7 @@ fn show_calls_the_hook() {
     });
     let serving = name.clone();
     thread::spawn(move || serve(&serving, Arc::new(Mutex::new(FakeSynth::new())), service).unwrap());
-    let mut client = connect(&name, "noa", VERSION);
+    let _client = connect(&name, "noa", VERSION);
     bluetts_host::server::ask_to_show(&name).unwrap();
     rx.recv_timeout(Duration::from_secs(1)).expect("the window was asked for");
 }

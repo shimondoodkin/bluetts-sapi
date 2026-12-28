@@ -1,8 +1,8 @@
 # BlueTTS for Windows (SAPI 5)
 
 The six-language BlueTTS voices in any Windows program that uses SAPI 5, 32-bit
-or 64-bit. In progress: the voices speak; the settings panel, GPU run modes,
-model download and installer are still to come (see `docs/superpowers/`).
+or 64-bit. In progress: the voices speak and the settings window works; GPU run
+modes, model download and installer are still to come (see `docs/superpowers/`).
 
 ## Parts
 
@@ -13,7 +13,21 @@ model download and installer are still to come (see `docs/superpowers/`).
 | `crates/protocol`, `crates/voices` | the pipe between them, and the voice catalog |
 
 The helper starts when a program selects a voice and leaves 2 minutes after the
-last program disconnects, or after 10 minutes of silence.
+last program disconnects, or after 10 minutes of silence (both can be changed).
+
+## Settings and your own voices
+
+Click the BlueTTS icon by the clock, or run the helper with `--settings`:
+
+```powershell
+.\dev\bin\bluetts-host.exe --settings
+```
+
+**Voices** switches the 15 built-in voices on or off and sets each one's name,
+speed and the language of Latin-script text. **Add voice** makes a voice from a
+recording of about ten seconds (WAV, MP3, FLAC, OGG or M4A); use only voices you
+have permission to copy. Changes reach programs the next time they list voices,
+with no administrator prompt.
 
 ## Build and try
 

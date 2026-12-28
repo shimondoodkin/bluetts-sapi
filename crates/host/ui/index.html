@@ -1,5 +1,81 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><title>BlueTTS</title></head>
-<body></body>
+<head>
+  <meta charset="utf-8">
+  <title>BlueTTS</title>
+  <link rel="stylesheet" href="panel.css">
+</head>
+<body>
+  <nav>
+    <button data-tab="voices" class="on">Voices</button>
+    <button data-tab="add">Add voice</button>
+    <button data-tab="general">General</button>
+  </nav>
+
+  <section id="voices">
+    <p class="error" id="voices-error"></p>
+    <ul id="list"></ul>
+  </section>
+
+  <section id="add" hidden>
+    <p>Pick a recording of one person speaking. About ten seconds is best; the first nine are used.</p>
+    <p class="note">Use only voices you have permission to copy.</p>
+    <div class="row">
+      <button id="pick">Choose a recording…</button>
+      <span id="picked" dir="auto"></span>
+    </div>
+    <div class="row">
+      <label>Name <input id="new-name" dir="auto" maxlength="60"></label>
+      <label><input type="radio" name="gender" value="female" checked> Female</label>
+      <label><input type="radio" name="gender" value="male"> Male</label>
+    </div>
+    <div class="row"><button id="make" disabled>Make the voice</button></div>
+    <p class="error" id="add-error"></p>
+    <div class="row" id="made" hidden>
+      <span id="made-name" dir="auto"></span>
+      <button id="listen">Listen</button>
+      <button id="keep">Keep</button>
+      <button id="discard">Discard</button>
+    </div>
+  </section>
+
+  <section id="general" hidden>
+    <label>Stay after the last program closes
+      <select id="unused">
+        <option value="30">30 seconds</option>
+        <option value="120">2 minutes</option>
+        <option value="600">10 minutes</option>
+        <option value="">never leave</option>
+      </select>
+    </label>
+    <label>Stay while programs are open but silent
+      <select id="silent">
+        <option value="120">2 minutes</option>
+        <option value="600">10 minutes</option>
+        <option value="3600">1 hour</option>
+        <option value="">never leave</option>
+      </select>
+    </label>
+    <label><input type="checkbox" id="keep-running"> Keep always running, and start when I sign in
+      (for screen readers)</label>
+    <p class="error" id="general-error"></p>
+    <details>
+      <summary>Licences</summary>
+      <ul>
+        <li>Built-in voices: speakers of the LibriTTS-R corpus (Y. Koizumi et al., 2023), CC BY 4.0.</li>
+        <li>Audio decoder: derived from Supertonic-3 (Supertone Inc.), BigScience OpenRAIL-M. Its use
+          restrictions apply to what you make with it.</li>
+        <li>Hebrew pronunciation: RenikudPlus by Maxim Melichov, Yakov Kolani and Morris Alper,
+          Apache-2.0 / CC BY 4.0.</li>
+        <li>German and Italian dictionaries: from Wiktionary contributors, CC BY-SA 3.0 / 4.0.</li>
+        <li>English dictionary: from the CMU Pronouncing Dictionary, Copyright (C) 1993-2015
+          Carnegie Mellon University. All rights reserved.</li>
+        <li>Russian stress dictionaries: from RUAccent, MIT.</li>
+        <li>polyg2p, Copyright 2026 Maxim Melichov and contributors, Apache-2.0.</li>
+        <li>BlueTTS and blue-rs, MIT. ONNX Runtime, MIT.</li>
+      </ul>
+    </details>
+  </section>
+  <script src="panel.js"></script>
+</body>
 </html>

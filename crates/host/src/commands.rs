@@ -1,0 +1,143 @@
+//! What the page can ask for. Each is a call into the library.
+
+use std::{
+    path::PathBuf,
+    sync::{Arc, Mutex, PoisonError},
+    time::Instant,
+};
+
+use bluetts_host::{
+    panel::{BlueCloner, Panel},
+    preview,
+    server::Service,
+    settings::{self, Settings},
+    speak::Synth,
+};
+use bluetts_voices::{Gender, Voice};
+use tauri::{State, WebviewWindow};
+use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::Controls::Dialogs::{
+    GetOpenFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OPENFILENAMEW,
+};
+use windows::core::{PCWSTR, PWSTR, w};
+use windows_registry::CURRENT_USER;
+
+pub struct Helper {
+    pub panel: Panel,
+    pub cloner: Mutex<BlueCloner>,
+    pub synth: Arc<Mutex<dyn Synth>>,
+    pub home: PathBuf,
+    pub service: Service,
+}
+
+/// Keeps the helper from leaving while it works for the window.
+struct Busy<'a>(&'a Service);
+
+impl<'a> Busy<'a> {
+    fn new(service: &'a Service) -> Self {
+        service.lifetime.lock().unwrap_or_else(PoisonError::into_inner).busy();
+        Busy(service)
+    }
+}
+
+impl Drop for Busy<'_> {
+    fn drop(&mut self) {
+        self.0.lifetime.lock().unwrap_or_else(PoisonError::into_inner).idle(Instant::now());
+    }
+}
+
+type Answer<T = ()> = Result<T, String>;
+
+fn told<T>(result: anyhow::Result<T>) -> Answer<T> {
+    result.map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub fn voices(helper: State<Helper>) -> Vec<Voice> {
+    helper.panel.list()
+}
+
+#[tauri::command]
+pub fn built_in(id: &str) -> bool {
+    bluetts_voices::is_built_in(id)
+}
+
+#[tauri::command]
+pub fn set_enabled(helper: State<Helper>, id: &str, enabled: bool) -> Answer {
+    told(helper.panel.set_enabled(id, enabled))
+}
+
+#[tauri::command]
+pub fn rename(helper: State<Helper>, id: &str, name: &str) -> Answer {
+    told(helper.panel.rename(id, name))
+}
+
+#[tauri::command]
+pub fn set_speed(helper: State<Helper>, id: &str, speed: f32) -> Answer {
+    told(helper.panel.set_speed(id, speed))
+}
+
+#[tauri::command]
+pub fn set_latin(helper: State<Helper>, id: &str, lang: &str) -> Answer {
+    told(helper.panel.set_latin(id, lang))
+}
+
+#[tauri::command]
+pub fn delete(helper: State<Helper>, id: &str) -> Answer {
+    told(helper.panel.delete(id))
+}
+
+/// The recording the user chose, or nothing if they closed the dialog.
+#[tauri::command(async)]
+pub fn pick_recording(window: WebviewWindow) -> Option<String> {
+    let mut path = [0u16; 1024];
+    let mut dialog = OPENFILENAMEW {
+        lStructSize: size_of::<OPENFILENAMEW>() as u32,
+        hwndOwner: HWND(window.hwnd().map(|h| h.0.cast()).unwrap_or(std::ptr::null_mut())),
+        lpstrFilter: PCWSTR(w!("Recordings\0*.wav;*.mp3;*.flac;*.ogg;*.m4a\0All files\0*.*\0").0),
+        lpstrFile: PWSTR(path.as_mut_ptr()),
+        nMaxFile: path.len() as u32,
+        Flags: OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR,
+        ..Default::default()
+    };
+    if !unsafe { GetOpenFileNameW(&mut dialog) }.as_bool() {
+        return None;
+    }
+    let length = path.iter().position(|&c| c == 0).unwrap_or(path.len());
+    Some(String::from_utf16_lossy(&path[..length]))
+}
+
+#[tauri::command(async)]
+pub fn add_voice(helper: State<Helper>, recording: &str, name: &str, gender: Gender) -> Answer<Voice> {
+    let _busy = Busy::new(&helper.service);
+    let mut cloner = helper.cloner.lock().unwrap_or_else(PoisonError::into_inner);
+    told(helper.panel.add(&mut *cloner, recording.as_ref(), name, gender))
+}
+
+#[tauri::command(async)]
+pub fn preview_voice(helper: State<Helper>, id: &str) -> Answer {
+    let _busy = Busy::new(&helper.service);
+    let voice = helper.panel.list().into_iter().find(|v| v.id == id);
+    let voice = voice.ok_or("there is no such voice")?;
+    preview::play(told(preview::wav(&*helper.synth, &voice))?);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn stop_preview() {
+    preview::stop();
+}
+
+#[tauri::command]
+pub fn get_settings(helper: State<Helper>) -> Settings {
+    settings::load(&helper.home)
+}
+
+#[tauri::command]
+pub fn set_settings(helper: State<Helper>, settings: Settings) -> Answer {
+    settings::save(&helper.home, &settings).map_err(|e| format!("cannot save the settings: {e}"))?;
+    helper.service.lifetime.lock().unwrap_or_else(PoisonError::into_inner).set_waits(settings.waits());
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    settings::set_start_at_sign_in(CURRENT_USER, &exe, settings.keep_running)
+        .map_err(|e| format!("cannot set the start at sign-in: {e}"))
+}
