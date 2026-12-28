@@ -79,7 +79,7 @@ program (32/64-bit)
 | `voices` crate | Read and write the voice catalog | nothing Windows-specific |
 | `sapi-dll` crate (x86, x64) | Token enumerator, `ISpTTSEngine`, pipe client | `protocol`, `voices` |
 | `host` crate (x64) | Run workers that load models and speak; clone, download, panel | `protocol`, `voices`, `blue-rs` (git, pinned commit) |
-| installers (NSIS) and GitHub Actions | App installer (copies files, registers both DLLs), models, one installer per extra runtime | the old workflows as a starting point |
+| installers (NSIS) and GitHub Actions | App installer (copies files, registers both DLLs), one installer per extra runtime | the old workflows as a starting point |
 
 The DLL links no ONNX Runtime and loads no model.
 
@@ -195,7 +195,9 @@ A Tauri window in the helper (web view, so Hebrew displays right to left correct
 
 ## Our model repository
 
-The app downloads from our own Hugging Face model repository, not from upstream's.
+The model files are large, so they live on Hugging Face: the app downloads them from our own model
+repository, not from upstream's. GitHub releases carry no models, and the old models installer
+and its workflow are dropped.
 
 - It holds exactly the files the app needs, in the layout `blue-rs` reads, gathered from
   `notmax123/BlueV3-onnx` and `notmax123/RenikudPlus` at the revisions `mambotts-registry` pins.
