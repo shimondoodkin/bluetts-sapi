@@ -76,7 +76,7 @@ program (32/64-bit)
 | `protocol` crate | Message types and framing | nothing Windows-specific |
 | `voices` crate | Read and write the voice catalog | nothing Windows-specific |
 | `sapi-dll` crate (x86, x64) | Token enumerator, `ISpTTSEngine`, pipe client | `protocol`, `voices` |
-| `host` crate (x64) | Load models, speak, clone, download, panel | `protocol`, `voices`, `blue-rs` (git, pinned commit) |
+| `host` crate (x64) | Run workers that load models and speak; clone, download, panel | `protocol`, `voices`, `blue-rs` (git, pinned commit) |
 | installer (NSIS) | Copy files, register both DLLs | |
 
 The DLL links no ONNX Runtime and loads no model.
@@ -101,6 +101,7 @@ optional override on each voice.
 | CPU, int8 (default; ships with the models) | CPU | none |
 | CPU, full size | CPU | full-size step model, about 256 MB |
 | GPU, DirectML | any DirectX 12 card, chosen from a list: text encoder, step model, vocoder | the same |
+| GPU, CUDA | NVIDIA cards: text encoder, step model, vocoder | the same, plus the CUDA build of ONNX Runtime; the user installs CUDA 12 and cuDNN 9 |
 | GPU, author's engine | step model on the GPU (wgpu), the rest on CPU | the same |
 
 - **Test speed** in the panel speaks one sample with every mode, shows the time of each and marks
@@ -109,6 +110,11 @@ optional override on each voice.
 - The helper loads a mode's models the first time it is used.
 - DirectML needs a small change in `blue-rs` (it runs ONNX models on CPU only): see the fork rule
   below. The ONNX Runtime shipped is the DirectML build, which also runs the CPU modes.
+- A process can load only one build of ONNX Runtime, so the helper runs the models in worker
+  processes, one per runtime in use. This also keeps a GPU driver crash away from the helper.
+- CUDA: the panel downloads the CUDA build of ONNX Runtime when the user picks the mode, checks
+  for the NVIDIA libraries, and says which are missing with a link. The same `blue-rs` change
+  covers it. Not yet measured.
 
 Measured 2026-12-28 on one laptop (GTX 1650 Ti held at low clocks), step model only, 8 steps:
 
@@ -166,8 +172,7 @@ A Tauri window in the helper (web view, so Hebrew displays right to left correct
   cannot build or speak correctly at all, stop and revisit the design. "Upstream" means
   MamboTTS's `blue-rs`; it follows BlueTTS.
 - **Speed:** int8 on the CPU is the default. Other run modes are the user's choice (below).
-  CUDA and OpenVINO are left out of the first version: not measured, and each needs its own ONNX
-  Runtime build and, for CUDA, NVIDIA libraries.
+  CUDA is in the first version. OpenVINO is not.
 
 ## Testing
 
@@ -187,7 +192,7 @@ A Tauri window in the helper (web view, so Hebrew displays right to left correct
 3. SAPI DLL.
 4. Panel and cloning.
 5. Model download and installer.
-6. GPU run modes and the speed test.
+6. GPU run modes (DirectML, CUDA, the author's engine) and the speed test.
 
 ## Left to the builder
 
