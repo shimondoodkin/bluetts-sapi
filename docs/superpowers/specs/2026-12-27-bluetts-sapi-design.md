@@ -86,7 +86,7 @@ The DLL links no ONNX Runtime and loads no model.
 - Registered under `HKLM\...\Speech\Voices\TokenEnums` in both the 64-bit and 32-bit views.
 - Tokens are built in memory from `%LOCALAPPDATA%\BlueTTS\voices.json` (the catalog) and the voice
   files. Listing voices never starts the helper and never returns an error: a bad entry is skipped
-  and logged, and a missing catalog gives an empty list.
+  and logged, and a missing catalog gives the two default voices.
 - A voice's ID is fixed when it is created; renaming changes only the display name, so programs
   keep their selection.
 - Each voice advertises all six languages.
@@ -167,7 +167,8 @@ A Tauri window in the helper (web view, so Hebrew displays right to left correct
   administrator. Not Windows services, the sign-in screen or sandboxed apps.
 - **Release:** public GitHub releases as before, unsigned, with an uninstaller.
 - **Built-in voices:** the bundle's 15 (LibriTTS-R speakers, CC BY 4.0), downloaded with the
-  models. All are on at first; each speaks all six languages.
+  models. Only two are on at first, Noa (female) and Adam (male), on the CPU; the user switches
+  others on in the panel. Each speaks all six languages.
 - **If `blue-rs` falls short:** fix it in a small fork, pinned, and offer the fix upstream. If it
   cannot build or speak correctly at all, stop and revisit the design. "Upstream" means
   MamboTTS's `blue-rs`; it follows BlueTTS.
