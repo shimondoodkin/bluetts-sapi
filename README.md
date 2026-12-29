@@ -47,7 +47,9 @@ computer can use and marks the fastest; close busy programs first.
 | NVIDIA CUDA | the full-size model, ONNX Runtime 1.23.2 CUDA in `runtimes\cuda`, CUDA 12 and cuDNN 9 |
 | The model author's graphics engine | the full-size model; highlighting follows words only roughly |
 
-Intel OpenVINO is listed but not offered yet. If the chosen way cannot run, or
+Intel graphics can also run through OpenVINO. The first time it takes about a
+minute to get ready; a program that asks for speech during that minute may give
+up once. If the chosen way cannot run, or
 fails while speaking, the voices speak on the CPU and General says why. Every way
 but the default runs in a second process of the helper.
 
@@ -98,5 +100,6 @@ about 600 MB.
 
 Seconds of work per second of speech (less is faster), i7-1165G7 with a GTX 1650
 Ti, idle and plugged in, median of 5: CPU small 0.21, CPU full-size 0.29, Iris Xe
-DirectX 0.32, GTX DirectX 0.22, CUDA 0.06, author's engine 0.09. A busy computer
+DirectX 0.32, GTX DirectX 0.22, CUDA 0.06, author's engine 0.09. Iris Xe OpenVINO, measured later over
+3 rounds, 0.14 (CPU small 0.21 in the same rounds). A busy computer
 can double or triple them.

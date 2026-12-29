@@ -17,6 +17,8 @@ pub enum Mode {
     /// A graphics card through DirectML, by its DXGI index.
     DirectMl(u32),
     Cuda,
+    /// Intel graphics through OpenVINO.
+    OpenVino,
     /// The model author's own engine for the step model.
     GpuEngine,
 }
@@ -29,6 +31,7 @@ impl Mode {
             Mode::CpuFull => "cpu-full".into(),
             Mode::DirectMl(card) => format!("directml:{card}"),
             Mode::Cuda => "cuda".into(),
+            Mode::OpenVino => "openvino".into(),
             Mode::GpuEngine => "gpu-engine".into(),
         }
     }
@@ -38,6 +41,7 @@ impl Mode {
             "cpu-int8" => Mode::CpuInt8,
             "cpu-full" => Mode::CpuFull,
             "cuda" => Mode::Cuda,
+            "openvino" => Mode::OpenVino,
             "gpu-engine" => Mode::GpuEngine,
             _ => Mode::DirectMl(id.strip_prefix("directml:")?.parse().ok()?),
         })
@@ -64,6 +68,11 @@ impl Machine {
     pub fn cuda_dll(&self) -> PathBuf {
         self.helper.join(r"runtimes\cuda\onnxruntime.dll")
     }
+
+    /// Where the OpenVINO build of ONNX Runtime goes, with OpenVINO itself.
+    pub fn openvino_dll(&self) -> PathBuf {
+        self.helper.join(r"runtimes\openvino\onnxruntime.dll")
+    }
 }
 
 /// The cuDNN folder: NVIDIA's own place, or one already on the search path. An
@@ -80,11 +89,11 @@ pub fn cudnn() -> Option<PathBuf> {
     })
 }
 
-/// Where a CUDA worker looks for DLLs: cuDNN first, then this process's search
+/// Where a worker with its own runtime looks for DLLs: `first`, then this process's search
 /// path, or only the machine's own when elevated.
-pub fn search_path(elevated: bool, own: &OsStr, machine: &OsStr, cudnn: Option<&Path>) -> Vec<PathBuf> {
+pub fn search_path(elevated: bool, own: &OsStr, machine: &OsStr, first: Option<&Path>) -> Vec<PathBuf> {
     let rest = if elevated { machine } else { own };
-    cudnn.map(Path::to_path_buf).into_iter().chain(std::env::split_paths(rest)).collect()
+    first.map(Path::to_path_buf).into_iter().chain(std::env::split_paths(rest)).collect()
 }
 
 /// The search path every user of the computer gets, which takes an
@@ -167,12 +176,15 @@ pub fn list(machine: &Machine) -> Vec<Choice> {
         }
     });
     list.push(choice(Mode::Cuda, "NVIDIA CUDA", cuda));
+    let openvino = full.clone().or_else(|| {
+        if !machine.adapters.iter().any(|(_, name)| name.contains("Intel")) {
+            Some("needs Intel graphics".to_owned())
+        } else {
+            (!machine.openvino_dll().is_file()).then(|| r"the runtime is not installed (runtimes\openvino)".to_owned())
+        }
+    });
     let engine = full.or_else(|| machine.adapters.is_empty().then(no_card));
     list.push(choice(Mode::GpuEngine, "Graphics card, the model author's engine", engine));
-    list.push(Choice {
-        id: "openvino".into(),
-        label: "Intel OpenVINO".into(),
-        unavailable: Some("not installed".into()),
-    });
+    list.push(choice(Mode::OpenVino, "Intel graphics (OpenVINO)", openvino));
     list
 }

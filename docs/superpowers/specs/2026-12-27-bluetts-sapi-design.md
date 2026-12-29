@@ -128,7 +128,8 @@ choice was dropped 2026-12-29 as not needed).
   at a time) is acceptable.
 - The panel shows which runtimes are installed. For a missing one it links to the download, and
   for CUDA it says which NVIDIA libraries are missing. The same `blue-rs` change covers all of
-  them. CUDA and OpenVINO are not yet measured.
+  them. CUDA was measured 2026-12-29; OpenVINO on Iris Xe too: 0.14 s per audio second
+  against 0.21 for the default. Only its graphics device is offered, not its CPU or NPU.
 
 ### Speaking
 

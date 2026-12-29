@@ -30,11 +30,11 @@ fn reason(machine: &Machine, id: &str) -> Option<String> {
 
 #[test]
 fn every_id_reads_back() {
-    for mode in [Mode::CpuInt8, Mode::CpuFull, Mode::DirectMl(1), Mode::Cuda, Mode::GpuEngine] {
+    for mode in [Mode::CpuInt8, Mode::CpuFull, Mode::DirectMl(1), Mode::Cuda, Mode::OpenVino, Mode::GpuEngine] {
         assert_eq!(Mode::parse(&mode.id()), Some(mode));
     }
     assert_eq!(Mode::DirectMl(1).id(), "directml:1");
-    for bad in ["", "directml:x", "directml", "openvino", "cpu"] {
+    for bad in ["", "directml:x", "directml", "openvino:x", "cpu"] {
         assert_eq!(Mode::parse(bad), None, "{bad}");
     }
 }
@@ -43,7 +43,7 @@ fn every_id_reads_back() {
 fn only_int8_without_the_full_model() {
     let m = machine("no-full", false, true, &["NVIDIA X"]);
     assert_eq!(reason(&m, "cpu-int8"), None);
-    for id in ["cpu-full", "directml:0", "cuda", "gpu-engine"] {
+    for id in ["cpu-full", "directml:0", "cuda", "openvino", "gpu-engine"] {
         assert!(reason(&m, id).unwrap().contains("full-size model"), "{id}");
     }
 }
@@ -64,7 +64,6 @@ fn one_directml_choice_per_card() {
     let cards: Vec<_> = modes::list(&m).into_iter().filter(|c| c.id.starts_with("directml")).collect();
     assert_eq!(cards.len(), 2);
     assert!(cards[1].label.contains("NVIDIA X") && cards[1].unavailable.is_none());
-    assert!(reason(&m, "openvino").unwrap().contains("not installed"));
 }
 
 #[test]
@@ -101,4 +100,15 @@ fn an_elevated_worker_searches_no_folder_a_program_could_add() {
     assert_eq!(elevated, [cudnn.clone(), r"C:\Windows\system32".into(), r"C:\cuda\bin".into()]);
     let normal = modes::search_path(false, own, machine, Some(&cudnn));
     assert_eq!(normal, [cudnn, r"C:\planted".into(), r"C:\mine".into()]);
+}
+
+#[test]
+fn openvino_needs_its_folder_and_an_intel_card() {
+    let m = machine("no-openvino", true, false, &["Intel Iris"]);
+    assert!(reason(&m, "openvino").unwrap().contains(r"runtimes\openvino"));
+    fs::create_dir_all(m.helper.join(r"runtimes\openvino")).unwrap();
+    fs::write(m.helper.join(r"runtimes\openvino\onnxruntime.dll"), "x").unwrap();
+    assert_eq!(reason(&m, "openvino"), None);
+    let m2 = Machine { adapters: vec![(0, "NVIDIA X".into())], ..m };
+    assert!(reason(&m2, "openvino").unwrap().contains("Intel graphics"));
 }

@@ -11,3 +11,11 @@ foreach ($dll in 'onnxruntime.dll', 'onnxruntime_providers_cuda.dll', 'onnxrunti
     Copy-Item $source.FullName (Join-Path $to $dll) -Force
 }
 "CUDA runtime in $to"
+
+# Intel's OpenVINO build, with OpenVINO itself. Its debug DLLs are not needed.
+$from = Join-Path (Split-Path $repo) 'lightblue-sapi\ort-openvino-1.24.1\runtimes\win-x64\native'
+$to = Join-Path $repo 'dev\bin\runtimes\openvino'
+if (-not (Test-Path (Join-Path $from 'onnxruntime.dll'))) { throw "no OpenVINO runtime in $from" }
+New-Item -ItemType Directory -Force $to | Out-Null
+Get-ChildItem $from -Filter *.dll | Where-Object Name -NotLike '*_debug.dll' | Copy-Item -Destination $to -Force
+"OpenVINO runtime in $to"

@@ -96,6 +96,7 @@ impl BlueSynth {
         let provider = match *mode {
             Mode::DirectMl(card) => Provider::DirectMl(card),
             Mode::Cuda => Provider::Cuda,
+            Mode::OpenVino => Provider::OpenVino,
             _ => Provider::Cpu,
         };
         let mut tts = BlueTts::from_dir_on(models, precision, provider, gpu_options(mode)).context("load model")?;

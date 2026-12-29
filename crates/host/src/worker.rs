@@ -47,6 +47,15 @@ const LARGEST: u32 = 16 << 20;
 /// Short enough that the CPU can still speak before a program gives up.
 pub const LOADING: Duration = Duration::from_secs(40);
 const SPEAKING: Duration = Duration::from_secs(30);
+
+/// [`LOADING`], but longer for OpenVINO: the first time, Intel's compiler takes
+/// close to a minute on the graphics. It is kept by the driver after that.
+pub fn loading(mode: &Mode) -> Duration {
+    match mode {
+        Mode::OpenVino => Duration::from_secs(150),
+        _ => LOADING,
+    }
+}
 /// How often the caller is asked whether to go on.
 const ASKING: Duration = Duration::from_millis(100);
 
@@ -133,12 +142,18 @@ impl WorkerSynth {
         let mut command = Command::new(helper);
         command.args([ARG, &mode.id()]).creation_flags(CREATE_NO_WINDOW);
         command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit());
-        if *mode == Mode::Cuda {
+        // The DLLs that a runtime of its own needs beside ONNX Runtime.
+        let needs = match mode {
+            Mode::Cuda => Some(modes::cudnn()),
+            Mode::OpenVino => Some(helper.parent().map(|dir| dir.join(r"runtimes\openvino"))),
+            _ => None,
+        };
+        if let Some(first) = needs {
             let path = modes::search_path(
                 bluetts_protocol::is_elevated(),
                 &std::env::var_os("PATH").unwrap_or_default(),
                 &modes::machine_path(),
-                modes::cudnn().as_deref(),
+                first.as_deref(),
             );
             command.env("PATH", std::env::join_paths(path)?);
         }
@@ -146,7 +161,7 @@ impl WorkerSynth {
         die_with_us(&child);
         let pipes = child.stdout.take().zip(child.stdin.take());
         let (from_worker, to_worker) = pipes.context("the worker has no pipes")?;
-        Self::start(from_worker, to_worker, Some(child), LOADING, SPEAKING)
+        Self::start(from_worker, to_worker, Some(child), loading(mode), SPEAKING)
     }
 
     /// Talks to a worker over `input` and `output`.

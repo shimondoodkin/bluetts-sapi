@@ -32,17 +32,17 @@ pub fn init_ort() -> Result<()> {
 }
 
 /// [`init_ort`] with the build the mode needs. A process holds one build, so
-/// the first call decides: CUDA has its own (`BLUETTS_CUDA_DLL`, else
-/// `runtimes\cuda` beside the program).
+/// the first call decides: CUDA and OpenVINO have their own
+/// (`BLUETTS_CUDA_DLL`, `BLUETTS_OPENVINO_DLL`, else under `runtimes` beside
+/// the program).
 pub fn init_ort_for(mode: &modes::Mode) -> Result<()> {
     static RESULT: OnceLock<Result<(), String>> = OnceLock::new();
-    let cuda = *mode == modes::Mode::Cuda;
     RESULT
         .get_or_init(|| {
-            let (name, beside) = if cuda {
-                ("BLUETTS_CUDA_DLL", r"runtimes\cuda\onnxruntime.dll")
-            } else {
-                ("BLUETTS_ORT_DLL", "onnxruntime.dll")
+            let (name, beside) = match mode {
+                modes::Mode::Cuda => ("BLUETTS_CUDA_DLL", r"runtimes\cuda\onnxruntime.dll"),
+                modes::Mode::OpenVino => ("BLUETTS_OPENVINO_DLL", r"runtimes\openvino\onnxruntime.dll"),
+                _ => ("BLUETTS_ORT_DLL", "onnxruntime.dll"),
             };
             let path = match bluetts_protocol::trusted_override(name) {
                 Some(p) => PathBuf::from(p),

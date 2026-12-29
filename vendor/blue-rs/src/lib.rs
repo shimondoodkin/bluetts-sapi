@@ -1038,6 +1038,8 @@ pub enum Provider {
     /// A graphics card by its DXGI index.
     DirectMl(u32),
     Cuda,
+    /// Intel graphics through OpenVINO.
+    OpenVino,
 }
 
 fn load_session_on(path: impl AsRef<Path>, provider: Provider) -> Result<Session> {
@@ -1049,7 +1051,7 @@ fn load_session_on(path: impl AsRef<Path>, provider: Provider) -> Result<Session
 }
 
 fn session_builder_on(provider: Provider) -> Result<ort::session::builder::SessionBuilder> {
-    use ort::ep::{CUDA, DirectML};
+    use ort::ep::{CUDA, DirectML, OpenVINO};
     let builder = session_builder()?;
     let card = match provider {
         Provider::Cpu => return Ok(builder),
@@ -1061,6 +1063,9 @@ fn session_builder_on(provider: Provider) -> Result<ort::session::builder::Sessi
             .map_err(|e| anyhow!("{e}"))?
             .with_execution_providers([DirectML::default().with_device_id(card as i32).build().error_on_failure()]),
         Provider::Cuda => builder.with_execution_providers([CUDA::default().build().error_on_failure()]),
+        Provider::OpenVino => {
+            builder.with_execution_providers([OpenVINO::default().with_device_type("GPU").build().error_on_failure()])
+        }
     };
     card.map_err(|e| anyhow!("cannot use {provider:?}: {e}"))
 }

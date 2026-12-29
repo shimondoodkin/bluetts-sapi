@@ -143,3 +143,10 @@ fn a_hung_load_leaves_time_for_the_cpu() {
     // A program gives up after 60 s of silence; the CPU needs about 5 more.
     assert!(worker::LOADING + Duration::from_secs(15) <= Duration::from_secs(60));
 }
+
+/// Intel's compiler takes close to a minute the first time it sees the models.
+#[test]
+fn openvino_is_given_longer_to_load() {
+    assert!(worker::loading(&Mode::OpenVino) >= Duration::from_secs(120));
+    assert_eq!(worker::loading(&Mode::Cuda), worker::LOADING);
+}
