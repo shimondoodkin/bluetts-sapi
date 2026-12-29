@@ -220,23 +220,20 @@ Added 2026-12-29. For the installer plan; not built.
   administrator prompt. The window then says it was copied, where to, and that every account on
   the computer can use it; the voice is marked shared, and the shared copy can be removed.
 
-## Our model repository
+## Where the models come from
 
-The model files are large, so they live on Hugging Face: the app downloads them from our own model
-repository, not from upstream's. GitHub releases carry no models, and the old models installer
-and its workflow are dropped.
+Decided 2026-12-29: **no repository of our own** (one was uploaded and then deleted). The files
+are used unchanged, so the installers download the originals from `notmax123/BlueV3-onnx` and
+`notmax123/RenikudPlus`, at the revisions and SHA-256 in `installer/models.json`. If upstream
+rewrites its history those addresses stop working until the file is updated; the owner accepts
+that.
 
-- It holds exactly the files the app needs, in the layout `blue-rs` reads, gathered from
-  `notmax123/BlueV3-onnx` and `notmax123/RenikudPlus` at the revisions `mambotts-registry` pins.
-  Upstream squashes its history, so old revisions can stop resolving.
-- It carries every licence file and notice from upstream, and a model card naming the sources and
-  revisions.
-- A script in our repository builds the folder and uploads it. The app pins a revision and checks
-  SHA-256.
-- The files start as unchanged copies. Changed models (for example slimmed graphs) are added only
-  after they are compared with the originals.
-- The owner logs in to Hugging Face on their own machine; the token is never stored in the
-  repository.
+## Installers
+
+Built 2026-12-29 by GitHub Actions (`installer/`), on the `bluetts` branch of
+`shimondoodkin/light-blue-tts-sapi`: one setup that shows what the computer can use and
+downloads what is ticked, and a separate offline installer for the program, each set of models
+and each runtime. Current user only for now.
 
 ## Computers without internet
 
