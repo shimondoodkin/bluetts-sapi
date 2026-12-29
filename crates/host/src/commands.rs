@@ -2,7 +2,7 @@
 
 use std::{
     path::PathBuf,
-    sync::{Arc, Mutex, PoisonError},
+    sync::{Arc, Mutex, PoisonError, atomic::AtomicU64},
     time::Instant,
 };
 
@@ -30,6 +30,11 @@ pub struct Helper {
     pub panel: Panel,
     pub cloner: Mutex<BlueCloner>,
     pub synth: Arc<Mutex<dyn Synth>>,
+    /// The run mode in force, as the router reads it.
+    pub chosen: Arc<Mutex<String>>,
+    pub trouble: Arc<Mutex<Option<String>>>,
+    /// Sentences programs have asked for.
+    pub spoken: Arc<AtomicU64>,
     pub home: PathBuf,
     pub service: Service,
 }
@@ -188,5 +193,19 @@ pub fn set_settings(helper: State<Helper>, settings: Settings) -> Answer {
     helper.service.lifetime.lock().unwrap_or_else(PoisonError::into_inner).set_waits(settings.waits());
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     settings::set_start_at_sign_in(CURRENT_USER, &exe, settings.keep_running)
-        .map_err(|e| format!("cannot set the start at sign-in: {e}"))
+        .map_err(|e| format!("cannot set the start at sign-in: {e}"))?;
+    let changed = {
+        let mut chosen = helper.chosen.lock().unwrap_or_else(PoisonError::into_inner);
+        std::mem::replace(&mut *chosen, settings.run.clone()) != settings.run
+    };
+    if changed {
+        // Load the new mode, and let the old one go, before it is next needed.
+        let synth = helper.synth.clone();
+        std::thread::spawn(move || {
+            if let Err(e) = synth.lock().unwrap_or_else(PoisonError::into_inner).ready() {
+                eprintln!("cannot load the models: {e:#}");
+            }
+        });
+    }
+    Ok(())
 }

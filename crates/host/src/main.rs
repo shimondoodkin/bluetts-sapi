@@ -19,7 +19,8 @@ use bluetts_host::{
     take,
     speak::{BlueSynth, LazySynth, Synth},
     modes::Mode,
-    worker,
+    router::Router,
+    worker::{self, WorkerSynth},
 };
 use windows::Win32::Foundation::HANDLE;
 use windows_registry::CURRENT_USER;
@@ -85,21 +86,6 @@ fn main() {
     let home = bluetts_voices::home();
     // A recording left by a window that was closed is not kept.
     let _ = take::drop_take(&home);
-    let models = home.join("models");
-    let synth = Arc::new(Mutex::new(LazySynth::new(move || {
-        let started = std::time::Instant::now();
-        let synth = BlueSynth::load(&models)?;
-        eprintln!("models loaded in {:.1} s", started.elapsed().as_secs_f32());
-        Ok(Box::new(synth) as Box<dyn Synth>)
-    })));
-    // Load while the program is still getting its first sentence ready.
-    let preload = synth.clone();
-    thread::spawn(move || {
-        if let Err(e) = preload.lock().unwrap_or_else(PoisonError::into_inner).load() {
-            eprintln!("cannot load the models: {e:#}");
-        }
-    });
-
     let known = settings::read(&home);
     // Settings that could not be read say nothing about starting at sign-in.
     if let Some(known) = &known {
@@ -114,6 +100,28 @@ fn main() {
     }
     let settings = known.unwrap_or_default();
 
+    let chosen = Arc::new(Mutex::new(settings.run.clone()));
+    let models = home.join("models");
+    let router = Router::new(chosen.clone(), move |mode| {
+        let started = std::time::Instant::now();
+        let synth: Box<dyn Synth> = match mode {
+            Mode::CpuInt8 => Box::new(BlueSynth::load(&models)?),
+            // Every other mode has its own process.
+            _ => Box::new(WorkerSynth::spawn(&std::env::current_exe()?, mode)?),
+        };
+        eprintln!("{} loaded in {:.1} s", mode.id(), started.elapsed().as_secs_f32());
+        Ok(synth)
+    });
+    let (trouble, spoken) = (router.trouble(), router.count());
+    let synth = Arc::new(Mutex::new(router));
+    // Load while the program is still getting its first sentence ready.
+    let preload = synth.clone();
+    thread::spawn(move || {
+        if let Err(e) = preload.lock().unwrap_or_else(PoisonError::into_inner).ready() {
+            eprintln!("cannot load the models: {e:#}");
+        }
+    });
+
     let window = Arc::new(app::Window::default());
     let mut service = Service::new(settings.waits());
     let (asked, asking) = (window.clone(), service.clone());
@@ -126,6 +134,9 @@ fn main() {
         panel: Panel::new(home.clone(), bluetts_voices::tokens::ROOT.into()),
         cloner: Mutex::new(BlueCloner::new(home.join("models"))),
         synth: synth.clone(),
+        chosen,
+        trouble,
+        spoken,
         home,
         service: service.clone(),
     };

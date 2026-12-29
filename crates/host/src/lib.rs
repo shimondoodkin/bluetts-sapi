@@ -5,6 +5,7 @@ pub mod lifetime;
 pub mod modes;
 pub mod panel;
 pub mod preview;
+pub mod router;
 pub mod server;
 pub mod settings;
 pub mod speak;
