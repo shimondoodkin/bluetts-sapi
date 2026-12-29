@@ -11,5 +11,7 @@ the last step. Without it (another model, or the GPU engine) it is `None`.
 The change is in `src/lib.rs` and `src/align.rs`. When updating the copy,
 reapply those two.
 
+- `src/lib.rs`, `Cargo.toml`: `Provider` and `BlueTts::from_dir_on` run the text encoder, step
+  model and vocoder on a graphics card (DirectML or CUDA).
 - `src/clone.rs`: `decode_audio_start` decodes only the first seconds of a recording; the
   unreadable-audio message does not name MamboTTS.

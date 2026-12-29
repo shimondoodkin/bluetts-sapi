@@ -44,7 +44,7 @@ fn field(number: u64, payload: &[u8]) -> Vec<u8> {
 /// The step model with the attention layers among its outputs, or as it is
 /// when it has none. Protobuf merges a repeated `graph` field (7) into the
 /// first, so more outputs (12, each a name) are simply appended to the file.
-pub(crate) fn load(path: &Path) -> Result<Session> {
+pub(crate) fn load(path: &Path, provider: crate::Provider) -> Result<Session> {
     let with_outputs = || -> Result<Session> {
         let mut model = std::fs::read(path)?;
         let outputs: Vec<u8> = [3, 9]
@@ -52,13 +52,13 @@ pub(crate) fn load(path: &Path) -> Result<Session> {
             .flat_map(|block| field(12, &field(1, output(block).as_bytes())))
             .collect();
         model.extend(field(7, &outputs));
-        crate::session_builder()?
+        crate::session_builder_on(provider)?
             .commit_from_memory(&model)
             .map_err(|e| anyhow::anyhow!("{e}"))
     };
     with_outputs().or_else(|e| {
         eprintln!("BlueV3 vector estimator: no word timings from this graph: {e:#}");
-        crate::load_session(path)
+        crate::load_session_on(path, provider)
     })
 }
 

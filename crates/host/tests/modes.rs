@@ -21,7 +21,7 @@ fn machine(name: &str, full_model: bool, cuda: bool, cards: &[&str]) -> Machine 
         fs::write(dir.join(r"runtimes\cuda\onnxruntime.dll"), "x").unwrap();
     }
     let adapters = cards.iter().enumerate().map(|(i, c)| (i as u32, c.to_string())).collect();
-    Machine { models: dir.clone(), helper: dir, adapters }
+    Machine { models: dir.clone(), helper: dir.clone(), adapters, cudnn: cuda.then_some(dir) }
 }
 
 fn reason(machine: &Machine, id: &str) -> Option<String> {
@@ -71,4 +71,22 @@ fn one_directml_choice_per_card() {
 fn old_settings_still_read() {
     let s: Settings = serde_json::from_str(r#"{"unused_secs":1,"silent_secs":2,"keep_running":false}"#).unwrap();
     assert_eq!(s.run, "cpu-int8");
+}
+
+#[test]
+fn cuda_needs_cudnn() {
+    let mut m = machine("no-cudnn", true, true, &["NVIDIA X"]);
+    m.cudnn = None;
+    assert!(reason(&m, "cuda").unwrap().contains("cuDNN"));
+}
+
+#[test]
+fn the_newest_cudnn_for_cuda_12_is_found() {
+    let root = folder("cudnn");
+    for sub in [r"v9.15\bin\12.9", r"v9.19\bin\12.9\x64", r"v9.19\bin\13.1\x64", r"v9.9\bin\12.0"] {
+        fs::create_dir_all(root.join(sub)).unwrap();
+        fs::write(root.join(sub).join("cudnn64_9.dll"), "x").unwrap();
+    }
+    assert_eq!(modes::cudnn_under(&root), Some(root.join(r"v9.19\bin\12.9\x64")));
+    assert_eq!(modes::cudnn_under(&root.join("nowhere")), None);
 }

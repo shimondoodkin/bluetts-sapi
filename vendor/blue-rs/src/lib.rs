@@ -247,7 +247,7 @@ impl PrecisionSetting {
 /// Open the vector estimator ONNX Runtime runs: the int8 graph when
 /// `precision` asks for it and the bundle has it, else float32. A missing or
 /// unloadable int8 graph is a warning, not an error.
-fn load_vector_estimator(dir: &Path, precision: Precision) -> Result<(Session, Precision)> {
+fn load_vector_estimator(dir: &Path, precision: Precision, provider: Provider) -> Result<(Session, Precision)> {
     let check = |session: Session, path: &Path| -> Result<Session> {
         if !session.inputs().iter().any(|input| input.name() == "cfg_scale") {
             bail!("{} is not a BlueV3 vector estimator: it has no `cfg_scale` input", path.display());
@@ -257,7 +257,7 @@ fn load_vector_estimator(dir: &Path, precision: Precision) -> Result<(Session, P
     if precision == Precision::Int8 {
         let path = dir.join(INT8_VECTOR_ESTIMATOR);
         if path.is_file() {
-            match align::load(&path).and_then(|session| check(session, &path)) {
+            match align::load(&path, provider).and_then(|session| check(session, &path)) {
                 Ok(session) => return Ok((session, Precision::Int8)),
                 Err(err) => eprintln!("BlueV3 vector estimator: the int8 graph did not load, using float32: {err:#}"),
             }
@@ -266,7 +266,7 @@ fn load_vector_estimator(dir: &Path, precision: Precision) -> Result<(Session, P
         }
     }
     let path = dir.join(FP32_VECTOR_ESTIMATOR);
-    Ok((check(align::load(&path)?, &path)?, Precision::Fp32))
+    Ok((check(align::load(&path, provider)?, &path)?, Precision::Fp32))
 }
 
 /// Whether to open the GPU flow engine, from `MAMBOTTS_VE_BACKEND`: `ort`
@@ -392,6 +392,19 @@ impl BlueTts {
         gpu: gpu_flow::GpuOptions,
         precision: PrecisionSetting,
     ) -> Result<Self> {
+        Self::from_dir_on(dir, precision, Provider::Cpu, gpu)
+    }
+
+    /// [`BlueTts::from_dir_with_options`] with the text encoder, the step
+    /// model and the vocoder on `provider`. The duration predictor is tiny and
+    /// stays on the CPU. Fails if the provider cannot be used, rather than
+    /// running quietly on the CPU.
+    pub fn from_dir_on(
+        dir: impl AsRef<Path>,
+        precision: PrecisionSetting,
+        provider: Provider,
+        gpu: gpu_flow::GpuOptions,
+    ) -> Result<Self> {
         let dir = dir.as_ref();
         let tokenizer = Tokenizer::from_json(dir.join("vocab.json"))?;
         if !tokenizer.is_tagged() {
@@ -401,13 +414,13 @@ impl BlueTts {
             );
         }
         let (vector_estimator, precision) =
-            load_vector_estimator(dir, precision.resolve(cfg!(target_os = "macos")))?;
+            load_vector_estimator(dir, precision.resolve(cfg!(target_os = "macos")), provider)?;
         eprintln!(
             "BlueV3 vector estimator on ONNX Runtime: {} ({} threads)",
             precision.as_str(),
             ort_threads()
         );
-        let vocoder = load_session(dir.join("vocoder.onnx"))?;
+        let vocoder = load_session_on(dir.join("vocoder.onnx"), provider)?;
         let vocoder_input = vocoder
             .inputs()
             .first()
@@ -429,7 +442,7 @@ impl BlueTts {
 
         Ok(Self {
             dp: load_session(dir.join("duration_predictor_style.onnx"))?,
-            text_encoder: load_session(dir.join("text_encoder.onnx"))?,
+            text_encoder: load_session_on(dir.join("text_encoder.onnx"), provider)?,
             vector_estimator,
             precision,
             vocoder,
@@ -1015,6 +1028,41 @@ fn load_session(path: impl AsRef<Path>) -> Result<Session> {
         .commit_from_file(path)
         .map_err(|e| anyhow!("{e}"))
         .with_context(|| format!("load ONNX session {}", path.display()))
+}
+
+/// Where ONNX Runtime runs a graph.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Provider {
+    #[default]
+    Cpu,
+    /// A graphics card by its DXGI index.
+    DirectMl(u32),
+    Cuda,
+}
+
+fn load_session_on(path: impl AsRef<Path>, provider: Provider) -> Result<Session> {
+    let path = path.as_ref();
+    session_builder_on(provider)?
+        .commit_from_file(path)
+        .map_err(|e| anyhow!("{e}"))
+        .with_context(|| format!("load ONNX session {} on {provider:?}", path.display()))
+}
+
+fn session_builder_on(provider: Provider) -> Result<ort::session::builder::SessionBuilder> {
+    use ort::ep::{CUDA, DirectML};
+    let builder = session_builder()?;
+    let card = match provider {
+        Provider::Cpu => return Ok(builder),
+        // DirectML requires both of these off.
+        Provider::DirectMl(card) => builder
+            .with_memory_pattern(false)
+            .map_err(|e| anyhow!("{e}"))?
+            .with_parallel_execution(false)
+            .map_err(|e| anyhow!("{e}"))?
+            .with_execution_providers([DirectML::default().with_device_id(card as i32).build().error_on_failure()]),
+        Provider::Cuda => builder.with_execution_providers([CUDA::default().build().error_on_failure()]),
+    };
+    card.map_err(|e| anyhow!("cannot use {provider:?}: {e}"))
 }
 
 fn session_builder() -> Result<ort::session::builder::SessionBuilder> {

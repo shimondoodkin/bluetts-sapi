@@ -6,6 +6,7 @@ use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTW
 
 /// The step model every mode but the default needs.
 const FULL_MODEL: &str = "vector_estimator.onnx";
+const CUDNN_DLL: &str = "cudnn64_9.dll";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -49,17 +50,44 @@ pub struct Machine {
     pub helper: PathBuf,
     /// Graphics cards with their DXGI index.
     pub adapters: Vec<(u32, String)>,
+    /// The folder of NVIDIA's cuDNN 9, which the CUDA runtime needs.
+    pub cudnn: Option<PathBuf>,
 }
 
 impl Machine {
     pub fn detect(models: &Path, helper: &Path) -> Self {
-        Self { models: models.into(), helper: helper.into(), adapters: adapters() }
+        Self { models: models.into(), helper: helper.into(), adapters: adapters(), cudnn: cudnn() }
     }
 
     /// Where the CUDA build of ONNX Runtime goes.
     pub fn cuda_dll(&self) -> PathBuf {
         self.helper.join(r"runtimes\cuda\onnxruntime.dll")
     }
+}
+
+/// The cuDNN folder: one already on the search path, else NVIDIA's own place.
+fn cudnn() -> Option<PathBuf> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&path).find(|dir| dir.join(CUDNN_DLL).is_file()).or_else(|| {
+        cudnn_under(&PathBuf::from(std::env::var_os("ProgramFiles")?).join(r"NVIDIA\CUDNN"))
+    })
+}
+
+/// The newest `v*\bin\12.*[\x64]` under `root` that has cuDNN 9 for CUDA 12.
+pub fn cudnn_under(root: &Path) -> Option<PathBuf> {
+    let folders = |dir: &Path| std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path());
+    let name = |dir: &Path| dir.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let version = |text: &str| -> Vec<u32> {
+        text.trim_start_matches('v').split('.').filter_map(|part| part.parse().ok()).collect()
+    };
+    let mut found = Vec::new();
+    for release in folders(root) {
+        for cuda in folders(&release.join("bin")).filter(|dir| name(dir).starts_with("12.")) {
+            let order = (version(&name(&release)), version(&name(&cuda)));
+            found.extend([cuda.join("x64"), cuda].into_iter().find(|d| d.join(CUDNN_DLL).is_file()).map(|d| (order, d)));
+        }
+    }
+    found.into_iter().max().map(|(_, dir)| dir)
 }
 
 /// The real graphics cards, or none if Windows will not say.
@@ -108,8 +136,10 @@ pub fn list(machine: &Machine) -> Vec<Choice> {
     let cuda = full.clone().or_else(|| {
         if !machine.adapters.iter().any(|(_, name)| name.contains("NVIDIA")) {
             Some("needs an NVIDIA graphics card".to_owned())
+        } else if !machine.cuda_dll().is_file() {
+            Some(r"the runtime is not installed (runtimes\cuda)".to_owned())
         } else {
-            (!machine.cuda_dll().is_file()).then(|| r"the runtime is not installed (runtimes\cuda)".to_owned())
+            machine.cudnn.is_none().then(|| "needs NVIDIA's cuDNN 9, which is not installed".to_owned())
         }
     });
     list.push(choice(Mode::Cuda, "NVIDIA CUDA", cuda));

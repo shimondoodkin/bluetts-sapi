@@ -25,14 +25,27 @@ use blue_rs::{
 /// Loads ONNX Runtime once: `BLUETTS_ORT_DLL`, else `onnxruntime.dll` beside
 /// the program. Never the one Windows ships, which is too old.
 pub fn init_ort() -> Result<()> {
+    init_ort_for(&modes::Mode::CpuInt8)
+}
+
+/// [`init_ort`] with the build the mode needs. A process holds one build, so
+/// the first call decides: CUDA has its own (`BLUETTS_CUDA_DLL`, else
+/// `runtimes\cuda` beside the program).
+pub fn init_ort_for(mode: &modes::Mode) -> Result<()> {
     static RESULT: OnceLock<Result<(), String>> = OnceLock::new();
+    let cuda = *mode == modes::Mode::Cuda;
     RESULT
         .get_or_init(|| {
-            let path = match bluetts_protocol::trusted_override("BLUETTS_ORT_DLL") {
+            let (name, beside) = if cuda {
+                ("BLUETTS_CUDA_DLL", r"runtimes\cuda\onnxruntime.dll")
+            } else {
+                ("BLUETTS_ORT_DLL", "onnxruntime.dll")
+            };
+            let path = match bluetts_protocol::trusted_override(name) {
                 Some(p) => PathBuf::from(p),
                 None => std::env::current_exe()
                     .map_err(|e| e.to_string())?
-                    .with_file_name("onnxruntime.dll"),
+                    .with_file_name(beside),
             };
             ort::init_from(&path)
                 .map_err(|e| format!("load {}: {e}", path.display()))?

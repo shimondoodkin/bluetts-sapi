@@ -11,13 +11,15 @@ use std::{
 
 use anyhow::{Context, anyhow};
 use blue_rs::{
-    BlueTts, SynthesisOptions, VoiceStyle,
+    BlueTts, PrecisionSetting, Provider, SynthesisOptions, VoiceStyle,
+    gpu_flow::{GpuOptions, Isolation},
     phonemize::{Language, Phonemizer},
 };
 use bluetts_protocol::{Fragment, Reply, SpeakRequest};
 use bluetts_voices::Voice;
 
 use crate::align::{self, Spoken};
+use crate::modes::Mode;
 use crate::text::{self, Sentence};
 
 const RATE: u64 = 44_100;
@@ -45,7 +47,7 @@ pub trait Synth: Send {
     ) -> anyhow::Result<()>;
 }
 
-/// The BlueV3 models on the CPU, int8 step model.
+/// The BlueV3 models, in one of the run modes.
 pub struct BlueSynth {
     tts: BlueTts,
     phonemizer: Phonemizer,
@@ -57,9 +59,33 @@ pub struct BlueSynth {
 
 impl BlueSynth {
     pub fn load(models: &Path) -> anyhow::Result<Self> {
-        crate::init_ort()?;
+        Self::load_mode(models, &Mode::CpuInt8)
+    }
+
+    /// Fails if this computer cannot run the mode; it never runs another one
+    /// quietly instead.
+    pub fn load_mode(models: &Path, mode: &Mode) -> anyhow::Result<Self> {
+        crate::init_ort_for(mode)?;
+        let precision = match mode {
+            Mode::CpuInt8 => PrecisionSetting::Int8,
+            _ => PrecisionSetting::Fp32,
+        };
+        let provider = match *mode {
+            Mode::DirectMl(card) => Provider::DirectMl(card),
+            Mode::Cuda => Provider::Cuda,
+            _ => Provider::Cpu,
+        };
+        let mut gpu = GpuOptions::from_env();
+        gpu.wanted = *mode == Mode::GpuEngine;
+        // A mode other than the default is in a process of its own already.
+        gpu.isolation = Isolation::InProcess;
+        let mut tts = BlueTts::from_dir_on(models, precision, provider, gpu).context("load model")?;
+        if *mode == Mode::GpuEngine {
+            tts.wait_for_gpu();
+            anyhow::ensure!(tts.gpu_adapter().is_some(), "the graphics engine did not start on this computer");
+        }
         Ok(Self {
-            tts: BlueTts::from_dir(models).context("load model")?,
+            tts,
             phonemizer: Phonemizer::open(
                 Some(models.join("renikud-plus.onnx")),
                 Some(models.join("polyg2p")),
