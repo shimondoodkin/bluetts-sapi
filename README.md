@@ -2,7 +2,8 @@
 
 The six-language BlueTTS voices in any Windows program that uses SAPI 5, 32-bit
 or 64-bit. In progress: the voices speak, the settings window works and they can run
-on the CPU or a graphics card; model download and installer are still to come (see `docs/superpowers/`).
+on the CPU or a graphics card; installers are built by GitHub Actions (see
+[the offline guide](docs/offline-install.md) and `installer/`).
 
 ## Parts
 
