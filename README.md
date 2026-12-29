@@ -1,8 +1,8 @@
 # BlueTTS for Windows (SAPI 5)
 
 The six-language BlueTTS voices in any Windows program that uses SAPI 5, 32-bit
-or 64-bit. In progress: the voices speak and the settings window works; GPU run
-modes, model download and installer are still to come (see `docs/superpowers/`).
+or 64-bit. In progress: the voices speak, the settings window works and they can run
+on the CPU or a graphics card; model download and installer are still to come (see `docs/superpowers/`).
 
 ## Parts
 
@@ -34,6 +34,23 @@ without echo (soft furnishings, or a parked car), with little noise, close to th
 microphone; a wired headset microphone beats a laptop's own or a Bluetooth one.
 The voice's sound and pitch are copied; a smile, speed and emphasis mostly not.
 
+## How voices run
+
+**General** chooses one way for all voices. **Test speed** times each way this
+computer can use and marks the fastest; close busy programs first.
+
+| Way | Needs |
+|---|---|
+| CPU, small model (default) | nothing more |
+| CPU, full-size model | the full-size model file |
+| A graphics card through DirectX | the full-size model |
+| NVIDIA CUDA | the full-size model, ONNX Runtime 1.23.2 CUDA in `runtimes\cuda`, CUDA 12 and cuDNN 9 |
+| The model author's graphics engine | the full-size model; highlighting follows words only roughly |
+
+Intel OpenVINO is listed but not offered yet. If the chosen way cannot run, or
+fails while speaking, the voices speak on the CPU and General says why. Every way
+but the default runs in a second process of the helper.
+
 ## Build and try
 
 Needs the folders `MamboTTS`, `bluetts-models` and `phonikud-tts-sapi` (for ONNX
@@ -41,6 +58,9 @@ Runtime) beside this one.
 
 ```powershell
 pwsh -File scripts\dev-models.ps1
+```
+```powershell
+pwsh -File scripts\dev-runtimes.ps1
 ```
 ```powershell
 cargo build --release -p bluetts-host
@@ -75,3 +95,8 @@ Logs: `%LOCALAPPDATA%\BlueTTS\log.txt`.
 On an 8-thread laptop CPU, int8 step model: the helper loads all models,
 including the Hebrew one, in about 3.4 s (files already cached) and then holds
 about 600 MB.
+
+Seconds of work per second of speech (less is faster), i7-1165G7 with a GTX 1650
+Ti, idle and plugged in, median of 5: CPU small 0.21, CPU full-size 0.29, Iris Xe
+DirectX 0.32, GTX DirectX 0.22, CUDA 0.06, author's engine 0.09. A busy computer
+can double or triple them.

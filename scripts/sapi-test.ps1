@@ -100,7 +100,7 @@ function Test-Speak {
         Test-Wav $wav
     }
     # The helper has no console, so it must be writing its log.
-    if ($Local -and -not (Select-String -Quiet 'models loaded' (Join-Path $repo 'dev\log.txt') -ErrorAction SilentlyContinue)) {
+    if ($Local -and -not (Select-String -Quiet 'loaded in' (Join-Path $repo 'dev\log.txt') -ErrorAction SilentlyContinue)) {
         throw 'the helper wrote no log'
     }
 }
