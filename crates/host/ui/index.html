@@ -77,6 +77,18 @@
   </section>
 
   <section id="general" hidden>
+    <label>How voices run <select id="run"></select></label>
+    <p class="error" id="run-trouble" role="alert"></p>
+    <div class="row">
+      <button id="test-speed">Test speed</button>
+      <span id="testing" role="status"></span>
+    </div>
+    <table id="speeds" hidden>
+      <caption>Seconds of work for each second of speech. Less is faster. Times change with what else the
+        computer is doing, so close busy programs first.</caption>
+      <thead><tr><th>Way to run</th><th>Time</th><th>Starts in</th></tr></thead>
+      <tbody></tbody>
+    </table>
     <label>Stay after the last program closes
       <select id="unused">
         <option value="30">30 seconds</option>

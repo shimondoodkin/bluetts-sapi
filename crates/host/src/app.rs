@@ -135,6 +135,9 @@ pub fn run(
         commands::drop_take,
         commands::get_settings,
         commands::set_settings,
+        commands::run_modes,
+        commands::test_speed,
+        commands::run_trouble,
     ]);
     let app = match builder.build(tauri::generate_context!()) {
         Ok(app) => app,

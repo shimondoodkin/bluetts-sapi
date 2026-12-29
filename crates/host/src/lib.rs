@@ -9,6 +9,7 @@ pub mod router;
 pub mod server;
 pub mod settings;
 pub mod speak;
+pub mod speed;
 pub mod take;
 pub mod text;
 pub mod worker;

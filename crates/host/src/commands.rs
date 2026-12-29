@@ -2,7 +2,7 @@
 
 use std::{
     path::PathBuf,
-    sync::{Arc, Mutex, PoisonError, atomic::AtomicU64},
+    sync::{Arc, Mutex, PoisonError, atomic::{AtomicU64, Ordering}},
     time::Instant,
 };
 
@@ -10,8 +10,11 @@ use bluetts_host::{
     panel::{BlueCloner, Panel},
     preview,
     server::Service,
+    modes::{self, Choice, Machine, Mode},
     settings::{self, Settings},
     speak::Synth,
+    speed::{self, Speed},
+    worker::WorkerSynth,
     take,
 };
 use bluetts_voices::{Gender, Voice};
@@ -208,4 +211,39 @@ pub fn set_settings(helper: State<Helper>, settings: Settings) -> Answer {
         });
     }
     Ok(())
+}
+
+/// The ways the voices can run, and which of them this computer can.
+#[tauri::command(async)]
+pub fn run_modes(helper: State<Helper>) -> Answer<Vec<Choice>> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let beside = exe.parent().ok_or("the helper has no folder")?;
+    Ok(modes::list(&Machine::detect(&helper.home.join("models"), beside)))
+}
+
+/// Times one mode in a process of its own, gone again afterwards.
+#[tauri::command(async)]
+pub fn test_speed(helper: State<Helper>, id: &str) -> Answer<Speed> {
+    let _busy = Busy::new(&helper.service);
+    let mode = Mode::parse(id).ok_or("this mode cannot be tested")?;
+    let voice = helper.panel.list().into_iter().find(|v| v.enabled);
+    let voice = voice.ok_or("turn a voice on first")?;
+    let asked = helper.spoken.load(Ordering::Relaxed);
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    // Starting the process and loading its models is the loading time.
+    let started = Instant::now();
+    let mut synth = told(WorkerSynth::spawn(&exe, &mode))?;
+    let loading = started.elapsed().as_secs_f32();
+    let mut speed = told(speed::measure(&mut synth, &voice))?;
+    speed.load_secs += loading;
+    if helper.spoken.load(Ordering::Relaxed) != asked {
+        return Err("a program was speaking during the test; try again".into());
+    }
+    Ok(speed)
+}
+
+/// Why the chosen mode is not the one speaking, if it is not.
+#[tauri::command]
+pub fn run_trouble(helper: State<Helper>) -> Option<String> {
+    helper.trouble.lock().unwrap_or_else(PoisonError::into_inner).clone()
 }

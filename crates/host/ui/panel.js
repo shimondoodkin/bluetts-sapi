@@ -291,18 +291,78 @@ async function general() {
     show($("unused"), settings.unused_secs);
     show($("silent"), settings.silent_secs);
     $("keep-running").checked = settings.keep_running;
+    modes = await invoke("run_modes");
+    $("run").replaceChildren(...modes.map((mode) => {
+      const why = mode.unavailable ? `: ${mode.unavailable}` : "";
+      return make("option", { value: mode.id, textContent: mode.label + why, disabled: !!mode.unavailable });
+    }));
+    // A mode chosen elsewhere or by a newer version stays chosen.
+    if (!modes.some((mode) => mode.id === settings.run)) {
+      $("run").add(make("option", { value: settings.run, textContent: settings.run }));
+    }
+    $("run").value = settings.run;
   });
+  trouble();
 }
 
-for (const id of ["unused", "silent", "keep-running"]) {
+let modes = [];
+
+/** Says so when the voices are not running the way that was chosen. */
+async function trouble() {
+  const why = await invoke("run_trouble");
+  $("run-trouble").textContent = why ? `Speaking on the CPU instead: ${why}` : "";
+}
+
+$("test-speed").onclick = async () => {
+  const button = $("test-speed");
+  const body = $("speeds").querySelector("tbody");
+  button.disabled = true;
+  body.replaceChildren();
+  $("speeds").hidden = false;
+  let best = null;
+  for (const mode of modes.filter((m) => !m.unavailable)) {
+    $("testing").textContent = `Testing ${mode.label}…`;
+    const time = make("td");
+    const starts = make("td");
+    const line = make("tr", {}, make("td", { textContent: mode.label }), time, starts);
+    body.append(line);
+    try {
+      const speed = await invoke("test_speed", { id: mode.id });
+      time.textContent = speed.secs_per_audio_sec.toFixed(2);
+      starts.textContent = `${speed.load_secs.toFixed(0)} s`;
+      if (!best || speed.secs_per_audio_sec < best.time) best = { time: speed.secs_per_audio_sec, line, mode };
+    } catch (error) {
+      time.textContent = String(error);
+      time.colSpan = 2;
+      time.className = "error";
+      starts.remove();
+    }
+  }
+  if (best) {
+    best.line.classList.add("fastest");
+    best.line.firstChild.append(" (fastest)");
+  }
+  $("testing").textContent = best ? `Done. Fastest: ${best.mode.label}.` : "Done.";
+  button.disabled = false;
+};
+
+for (const id of ["unused", "silent", "keep-running", "run"]) {
   $(id).onchange = () => {
     const seconds = (id) => ($(id).value === "" ? null : Number($(id).value));
     const settings = {
       unused_secs: seconds("unused"),
       silent_secs: seconds("silent"),
       keep_running: $("keep-running").checked,
+      run: $("run").value,
     };
-    attempt($("general-error"), () => invoke("set_settings", { settings }));
+    attempt($("general-error"), async () => {
+      await invoke("set_settings", { settings });
+      // Loading the new way takes a few seconds; then it is known to work.
+      $("run-trouble").textContent = "";
+      setTimeout(trouble, 1000);
+      setTimeout(trouble, 8000);
+      setTimeout(trouble, 20000);
+    });
   };
 }
 
