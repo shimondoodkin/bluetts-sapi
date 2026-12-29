@@ -34,6 +34,9 @@ impl Synth for Fake {
     ) -> anyhow::Result<()> {
         assert_eq!((lang, voice.id.as_str(), speed), ("he", "noa", 1.5));
         anyhow::ensure!(text != "bad", "cannot read it");
+        if text == "slow" {
+            thread::sleep(Duration::from_millis(1500));
+        }
         for piece in 0..3 {
             on_chunk(&[piece as f32, -0.5])?;
             assert!(text != "die", "the worker dies here");
@@ -54,7 +57,7 @@ fn say(synth: &mut dyn Synth, text: &str, stop_after: usize) -> (anyhow::Result<
     let mut pieces = 0;
     let result = synth.synth(text, "he", &common::voice("noa"), 1.5, &mut |piece| {
         audio.extend_from_slice(piece);
-        pieces += 1;
+        pieces += usize::from(!piece.is_empty());
         anyhow::ensure!(pieces < stop_after, "cancelled");
         Ok(())
     });
@@ -121,4 +124,22 @@ fn a_real_worker_speaks() {
             .unwrap();
     }
     assert!(samples > 44_100 && !synth.spoken().is_empty());
+}
+
+#[test]
+fn stop_does_not_wait_for_a_slow_piece() {
+    let mut synth = connect(Ok(()), WAIT).unwrap();
+    let started = std::time::Instant::now();
+    let stopped = synth.synth("slow", "he", &common::voice("noa"), 1.5, &mut |_| anyhow::bail!("cancelled"));
+    assert_eq!(stopped.unwrap_err().to_string(), "cancelled");
+    assert!(started.elapsed() < Duration::from_millis(800), "{:?}", started.elapsed());
+    let (result, audio) = say(&mut synth, "hi", 99);
+    result.unwrap();
+    assert_eq!(audio, ALL, "none of the stopped sentence comes with the next");
+}
+
+#[test]
+fn a_hung_load_leaves_time_for_the_cpu() {
+    // A program gives up after 60 s of silence; the CPU needs about 5 more.
+    assert!(worker::LOADING + Duration::from_secs(15) <= Duration::from_secs(60));
 }

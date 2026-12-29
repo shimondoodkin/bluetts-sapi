@@ -1,5 +1,6 @@
 //! The ways the models can run, and which of them this computer can.
 
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
 use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, IDXGIFactory1};
@@ -65,12 +66,35 @@ impl Machine {
     }
 }
 
-/// The cuDNN folder: one already on the search path, else NVIDIA's own place.
+/// The cuDNN folder: NVIDIA's own place, or one already on the search path. An
+/// elevated process takes only the former: the path can be set by any program.
 pub fn cudnn() -> Option<PathBuf> {
-    let path = std::env::var_os("PATH").unwrap_or_default();
+    let elevated = bluetts_protocol::is_elevated();
+    let path = std::env::var_os("PATH").filter(|_| !elevated).unwrap_or_default();
     std::env::split_paths(&path).find(|dir| dir.join(CUDNN_DLL).is_file()).or_else(|| {
-        cudnn_under(&PathBuf::from(std::env::var_os("ProgramFiles")?).join(r"NVIDIA\CUDNN"))
+        let program_files = windows_registry::LOCAL_MACHINE
+            .open(r"SOFTWARE\Microsoft\Windows\CurrentVersion")
+            .and_then(|key| key.get_string("ProgramFilesDir"))
+            .ok()?;
+        cudnn_under(&Path::new(&program_files).join(r"NVIDIA\CUDNN"))
     })
+}
+
+/// Where a CUDA worker looks for DLLs: cuDNN first, then this process's search
+/// path, or only the machine's own when elevated.
+pub fn search_path(elevated: bool, own: &OsStr, machine: &OsStr, cudnn: Option<&Path>) -> Vec<PathBuf> {
+    let rest = if elevated { machine } else { own };
+    cudnn.map(Path::to_path_buf).into_iter().chain(std::env::split_paths(rest)).collect()
+}
+
+/// The search path every user of the computer gets, which takes an
+/// administrator to change.
+pub fn machine_path() -> OsString {
+    windows_registry::LOCAL_MACHINE
+        .open(r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment")
+        .and_then(|key| key.get_string("Path"))
+        .unwrap_or_default()
+        .into()
 }
 
 /// The newest `v*\bin\12.*[\x64]` under `root` that has cuDNN 9 for CUDA 12.

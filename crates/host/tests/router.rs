@@ -78,8 +78,8 @@ fn rig(chosen: &str) -> Rig {
 impl Rig {
     fn say(&mut self, text: &str) -> (bool, usize) {
         let mut pieces = 0;
-        let spoke = self.router.synth(text, "he", &common::voice("noa"), 1.0, &mut |_| {
-            pieces += 1;
+        let spoke = self.router.synth(text, "he", &common::voice("noa"), 1.0, &mut |audio| {
+            pieces += usize::from(!audio.is_empty());
             Ok(())
         });
         (spoke.is_ok(), pieces)
@@ -147,12 +147,12 @@ fn a_failing_mode_speaks_the_sentence_again_on_int8() {
 }
 
 #[test]
-fn nothing_is_repeated_when_audio_had_started() {
+fn a_mode_failing_partway_is_said_again_on_int8_and_heard_once() {
     let mut rig = rig("cuda");
     rig.world.lock().unwrap().fails_late.push("cuda".into());
-    assert_eq!(rig.say("a"), (false, 1));
-    assert_eq!(rig.say("b"), (true, 1));
-    assert_eq!(rig.log(), ["load cuda", "say cuda a", "drop cuda", "load cpu-int8", "say cpu-int8 b"]);
+    assert_eq!(rig.say("a"), (true, 1));
+    assert_eq!(rig.log(), ["load cuda", "say cuda a", "load cpu-int8", "say cpu-int8 a", "drop cuda"]);
+    assert!(rig.trouble().is_some());
 }
 
 #[test]
@@ -195,4 +195,18 @@ fn a_failed_mode_is_tried_again_after_the_choice_changes() {
     rig.say("c");
     assert_eq!(rig.log(), ["load cuda", "drop cpu-int8", "say cuda c"]);
     assert_eq!(rig.trouble(), None);
+}
+
+#[test]
+fn stopping_the_second_try_still_blames_the_mode() {
+    let mut rig = rig("cuda");
+    rig.world.lock().unwrap().fails_early.push("cuda".into());
+    let world = rig.world.clone();
+    let stopped = rig.router.synth("a", "he", &common::voice("noa"), 1.0, &mut |_| {
+        // Stop arrives once the CPU has taken over.
+        anyhow::ensure!(!world.lock().unwrap().log.iter().any(|l| l == "say cpu-int8 a"), "cancelled");
+        Ok(())
+    });
+    assert!(stopped.is_err());
+    assert!(rig.trouble().is_some());
 }

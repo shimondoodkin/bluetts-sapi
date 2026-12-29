@@ -4,7 +4,9 @@
 //!
 //! The parent sends `SPEAK`; for each `AUDIO` the worker answers with, the
 //! parent says `GO` or `STOP`, so stopping costs what it costs in-process. A
-//! sentence ends with `DONE` or `FAILED`. Frames on the child's stdin and
+//! sentence ends with `DONE` or `FAILED`. While waiting, the parent asks its
+//! caller with empty audio whether to go on; told to stop, it returns at once
+//! and clears the rest away before the next sentence. Frames on the child's stdin and
 //! stdout: a kind byte, a little-endian `u32` length, then that many bytes.
 
 use std::io::{self, Read, Write};
@@ -13,7 +15,7 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::{OnceLock, mpsc};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, anyhow, bail};
 use bluetts_voices::Voice;
@@ -42,8 +44,11 @@ const FAILED: u8 = 7;
 /// More than a minute of audio; anything longer is not a frame.
 const LARGEST: u32 = 16 << 20;
 /// How long loading the models may take, and a piece of a sentence.
-const LOADING: Duration = Duration::from_secs(60);
+/// Short enough that the CPU can still speak before a program gives up.
+pub const LOADING: Duration = Duration::from_secs(40);
 const SPEAKING: Duration = Duration::from_secs(30);
+/// How often the caller is asked whether to go on.
+const ASKING: Duration = Duration::from_millis(100);
 
 #[derive(Serialize, Deserialize)]
 struct Speak {
@@ -117,6 +122,8 @@ pub struct WorkerSynth {
     spoken: Vec<Spoken>,
     /// Why the worker is no longer used.
     lost: Option<String>,
+    /// A sentence was stopped before the worker finished it: when it stopped.
+    unfinished: Option<Instant>,
 }
 
 impl WorkerSynth {
@@ -126,11 +133,13 @@ impl WorkerSynth {
         let mut command = Command::new(helper);
         command.args([ARG, &mode.id()]).creation_flags(CREATE_NO_WINDOW);
         command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit());
-        if *mode == Mode::Cuda
-            && let Some(cudnn) = modes::cudnn()
-        {
-            let path = std::env::var_os("PATH").unwrap_or_default();
-            let path = std::iter::once(cudnn).chain(std::env::split_paths(&path));
+        if *mode == Mode::Cuda {
+            let path = modes::search_path(
+                bluetts_protocol::is_elevated(),
+                &std::env::var_os("PATH").unwrap_or_default(),
+                &modes::machine_path(),
+                modes::cudnn().as_deref(),
+            );
             command.env("PATH", std::env::join_paths(path)?);
         }
         let mut child = command.spawn().context("start the worker")?;
@@ -174,6 +183,7 @@ impl WorkerSynth {
             patience: loading,
             spoken: Vec::new(),
             lost: None,
+            unfinished: None,
         };
         match worker.receive()? {
             (READY, _) => {}
@@ -185,10 +195,48 @@ impl WorkerSynth {
     }
 
     fn receive(&mut self) -> anyhow::Result<(u8, Vec<u8>)> {
-        match self.from_worker.recv_timeout(self.patience) {
+        self.within(self.patience)
+    }
+
+    fn within(&mut self, patience: Duration) -> anyhow::Result<(u8, Vec<u8>)> {
+        match self.from_worker.recv_timeout(patience) {
             Ok(Ok(frame)) => Ok(frame),
             Ok(Err(_)) | Err(mpsc::RecvTimeoutError::Disconnected) => Err(self.give_up("the worker stopped")),
             Err(mpsc::RecvTimeoutError::Timeout) => Err(self.give_up("the worker did not answer")),
+        }
+    }
+
+    /// The next frame of a sentence, asking meanwhile whether to go on.
+    fn receive_while(
+        &mut self,
+        on_chunk: &mut dyn FnMut(&[f32]) -> anyhow::Result<()>,
+    ) -> anyhow::Result<(u8, Vec<u8>)> {
+        let asked = Instant::now();
+        loop {
+            match self.from_worker.recv_timeout(ASKING.min(self.patience)) {
+                Ok(Ok(frame)) => return Ok(frame),
+                Err(mpsc::RecvTimeoutError::Timeout) if asked.elapsed() < self.patience => {
+                    if let Err(stop) = on_chunk(&[]) {
+                        self.unfinished = Some(asked);
+                        return Err(stop);
+                    }
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => return Err(self.give_up("the worker did not answer")),
+                _ => return Err(self.give_up("the worker stopped")),
+            }
+        }
+    }
+
+    /// Stops and discards a sentence left unfinished. The time it has already
+    /// taken counts against the worker.
+    fn clear(&mut self) -> anyhow::Result<()> {
+        let Some(since) = self.unfinished.take() else { return Ok(()) };
+        loop {
+            match self.within(self.patience.saturating_sub(since.elapsed()).max(ASKING))? {
+                (AUDIO, _) => self.send(STOP, &[])?,
+                (DONE | FAILED, _) => return Ok(()),
+                _ => return Err(self.give_up("the worker answered out of turn")),
+            }
         }
     }
 
@@ -236,12 +284,17 @@ impl Synth for WorkerSynth {
         on_chunk: &mut dyn FnMut(&[f32]) -> anyhow::Result<()>,
     ) -> anyhow::Result<()> {
         self.ready()?;
+        self.clear()?;
         self.spoken.clear();
         let ask = Speak { text: text.into(), lang: lang.into(), voice: voice.clone(), speed };
         self.send(SPEAK, &serde_json::to_vec(&ask)?)?;
         let mut stopped = None;
         loop {
-            match self.receive()? {
+            let frame = match stopped {
+                None => self.receive_while(on_chunk)?,
+                Some(_) => self.receive()?,
+            };
+            match frame {
                 (AUDIO, bytes) => {
                     let audio: Vec<f32> =
                         bytes.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();

@@ -127,6 +127,9 @@ impl Synth for Router {
         self.held(self.spoke).map(|synth| synth.spoken()).unwrap_or_default()
     }
 
+    /// A mode other than the default hands its audio over when the sentence is
+    /// whole, so that one failing partway can be said again and heard once.
+    /// Meanwhile `on_chunk` gets empty pieces, to ask whether to go on.
     fn synth(
         &mut self,
         text: &str,
@@ -138,33 +141,38 @@ impl Synth for Router {
         self.count.fetch_add(1, Ordering::Relaxed);
         let which = self.prepare()?;
         self.spoke = which;
-        let mut heard = false;
-        let mut stopped = false;
-        let mut pass = |audio: &[f32]| {
-            heard = true;
-            let taken = on_chunk(audio);
-            stopped = taken.is_err();
-            taken
-        };
-        let Some(synth) = self.held(which) else { anyhow::bail!("not loaded") };
-        let why = match synth.synth(text, lang, voice, speed, &mut pass) {
-            Err(why) if matches!(which, Held::Other) && !stopped => why,
-            done => return done,
-        };
-        // Audio already given cannot be taken back, so it is not said again.
-        if heard {
-            self.fail(&why);
-            return Err(why);
+        if matches!(which, Held::Default) {
+            let Some(synth) = self.default.as_mut() else { anyhow::bail!("not loaded") };
+            return synth.synth(text, lang, voice, speed, on_chunk);
         }
+        let Some(synth) = self.other.as_mut() else { anyhow::bail!("not loaded") };
+        let mut audio = Vec::new();
+        let mut stopped = false;
+        let result = synth.synth(text, lang, voice, speed, &mut |piece| {
+            audio.extend_from_slice(piece);
+            let asked = on_chunk(&[]);
+            stopped = asked.is_err();
+            asked
+        });
+        let why = match result {
+            Ok(()) => return on_chunk(&audio),
+            Err(why) if !stopped => why,
+            Err(why) => return Err(why),
+        };
         let alive = synth.ready().is_ok();
         if self.default.is_none() {
             self.default = Some((self.make)(&Mode::CpuInt8)?);
         }
         self.spoke = Held::Default;
         let Some(default) = self.default.as_mut() else { anyhow::bail!("not loaded") };
-        let again = default.synth(text, lang, voice, speed, on_chunk);
+        let mut stopped = false;
+        let again = default.synth(text, lang, voice, speed, &mut |piece| {
+            let taken = on_chunk(piece);
+            stopped = taken.is_err();
+            taken
+        });
         // A sentence the default cannot read either is the sentence's fault.
-        if again.is_ok() || !alive {
+        if again.is_ok() || stopped || !alive {
             self.fail(&why);
         } else {
             self.default = None;

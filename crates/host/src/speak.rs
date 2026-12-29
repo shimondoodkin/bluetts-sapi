@@ -13,6 +13,7 @@ use anyhow::{Context, anyhow};
 use blue_rs::{
     BlueTts, PrecisionSetting, Provider, SynthesisOptions, VoiceStyle,
     gpu_flow::{GpuOptions, Isolation},
+    gpu_verdict::VerdictFile,
     phonemize::{Language, Phonemizer},
 };
 use bluetts_protocol::{Fragment, Reply, SpeakRequest};
@@ -47,9 +48,31 @@ pub trait Synth: Send {
     ) -> anyhow::Result<()>;
 }
 
+/// How the model author's engine is opened. Nothing comes from the
+/// environment, and no failed card is remembered between runs: the helper's own
+/// worker process and router already see to a driver that fails.
+pub fn gpu_options(mode: &Mode) -> GpuOptions {
+    GpuOptions {
+        wanted: *mode == Mode::GpuEngine,
+        isolation: Isolation::InProcess,
+        worker: None,
+        verdicts: VerdictFile::disabled(),
+        fault: None,
+        ..GpuOptions::from_env()
+    }
+}
+
+/// The author's engine goes on on the CPU when its card fails; that is not the
+/// mode the user chose.
+pub fn still_on_card(mode: &Mode, adapter: Option<&str>) -> anyhow::Result<()> {
+    anyhow::ensure!(*mode != Mode::GpuEngine || adapter.is_some(), "the graphics card stopped answering");
+    Ok(())
+}
+
 /// The BlueV3 models, in one of the run modes.
 pub struct BlueSynth {
     tts: BlueTts,
+    mode: Mode,
     phonemizer: Phonemizer,
     models: PathBuf,
     /// Voices already read, with the time their file had then.
@@ -75,17 +98,14 @@ impl BlueSynth {
             Mode::Cuda => Provider::Cuda,
             _ => Provider::Cpu,
         };
-        let mut gpu = GpuOptions::from_env();
-        gpu.wanted = *mode == Mode::GpuEngine;
-        // A mode other than the default is in a process of its own already.
-        gpu.isolation = Isolation::InProcess;
-        let mut tts = BlueTts::from_dir_on(models, precision, provider, gpu).context("load model")?;
+        let mut tts = BlueTts::from_dir_on(models, precision, provider, gpu_options(mode)).context("load model")?;
         if *mode == Mode::GpuEngine {
             tts.wait_for_gpu();
-            anyhow::ensure!(tts.gpu_adapter().is_some(), "the graphics engine did not start on this computer");
+            still_on_card(mode, tts.gpu_adapter()).context("the graphics engine did not start on this computer")?;
         }
         Ok(Self {
             tts,
+            mode: *mode,
             phonemizer: Phonemizer::open(
                 Some(models.join("renikud-plus.onnx")),
                 Some(models.join("polyg2p")),
@@ -148,7 +168,7 @@ impl Synth for BlueSynth {
                 on_chunk(piece)
             },
         )?;
-        Ok(())
+        still_on_card(&self.mode, self.tts.gpu_adapter())
     }
 }
 

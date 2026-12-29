@@ -140,7 +140,7 @@ pub fn trusted_override(name: &str) -> Option<std::ffi::OsString> {
 
 /// Whether this process runs as administrator; true when that cannot be told.
 #[cfg(windows)]
-fn is_elevated() -> bool {
+pub fn is_elevated() -> bool {
     use windows::Win32::Foundation::{CloseHandle, HANDLE};
     use windows::Win32::Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation};
     use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};

@@ -179,3 +179,23 @@ fn real_voice_speaks_hebrew() {
         assert!(audio.iter().any(|s| s.abs() > 0.05), "{lang}");
     }
 }
+
+#[test]
+fn the_graphics_engine_takes_nothing_from_outside() {
+    // Its worker program and its cache of failed cards can both be pointed
+    // elsewhere by any program; the helper is the worker and keeps no cache.
+    let options = bluetts_host::speak::gpu_options(&bluetts_host::modes::Mode::GpuEngine);
+    assert!(options.wanted && options.worker.is_none() && options.fault.is_none());
+    assert_eq!(options.verdicts.path(), None);
+    assert_eq!(options.isolation, blue_rs::gpu_flow::Isolation::InProcess);
+    assert!(!bluetts_host::speak::gpu_options(&bluetts_host::modes::Mode::CpuFull).wanted);
+}
+
+#[test]
+fn a_graphics_engine_that_left_the_card_is_a_failure() {
+    use bluetts_host::modes::Mode;
+    use bluetts_host::speak::still_on_card;
+    assert!(still_on_card(&Mode::GpuEngine, Some("a card")).is_ok());
+    assert!(still_on_card(&Mode::GpuEngine, None).is_err());
+    assert!(still_on_card(&Mode::Cuda, None).is_ok());
+}

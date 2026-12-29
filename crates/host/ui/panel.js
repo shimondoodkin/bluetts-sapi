@@ -301,17 +301,27 @@ async function general() {
       $("run").add(make("option", { value: settings.run, textContent: settings.run }));
     }
     $("run").value = settings.run;
+    savedRun = settings.run;
   });
   trouble();
 }
 
 let modes = [];
+// Kept so that saving before the list is filled does not lose the choice.
+let savedRun = "cpu-int8";
 
 /** Says so when the voices are not running the way that was chosen. */
 async function trouble() {
   const why = await invoke("run_trouble");
-  $("run-trouble").textContent = why ? `Speaking on the CPU instead: ${why}` : "";
+  const text = why ? `Speaking on the CPU instead: ${why}` : "";
+  // Only a change is written, or a screen reader would repeat it.
+  if ($("run-trouble").textContent !== text) $("run-trouble").textContent = text;
 }
+
+// A mode can fail at any time: while it loads, or while a program is read to.
+setInterval(() => {
+  if (!$("general").hidden) trouble();
+}, 2000);
 
 $("test-speed").onclick = async () => {
   const button = $("test-speed");
@@ -353,16 +363,10 @@ for (const id of ["unused", "silent", "keep-running", "run"]) {
       unused_secs: seconds("unused"),
       silent_secs: seconds("silent"),
       keep_running: $("keep-running").checked,
-      run: $("run").value,
+      run: $("run").value || savedRun,
     };
-    attempt($("general-error"), async () => {
-      await invoke("set_settings", { settings });
-      // Loading the new way takes a few seconds; then it is known to work.
-      $("run-trouble").textContent = "";
-      setTimeout(trouble, 1000);
-      setTimeout(trouble, 8000);
-      setTimeout(trouble, 20000);
-    });
+    savedRun = settings.run;
+    attempt($("general-error"), () => invoke("set_settings", { settings }));
   };
 }
 

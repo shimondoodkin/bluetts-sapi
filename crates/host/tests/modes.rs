@@ -90,3 +90,15 @@ fn the_newest_cudnn_for_cuda_12_is_found() {
     assert_eq!(modes::cudnn_under(&root), Some(root.join(r"v9.19\bin\12.9\x64")));
     assert_eq!(modes::cudnn_under(&root.join("nowhere")), None);
 }
+
+#[test]
+fn an_elevated_worker_searches_no_folder_a_program_could_add() {
+    use std::ffi::OsStr;
+    let own = OsStr::new(r"C:\planted;C:\mine");
+    let machine = OsStr::new(r"C:\Windows\system32;C:\cuda\bin");
+    let cudnn = PathBuf::from(r"C:\Program Files\cudnn");
+    let elevated = modes::search_path(true, own, machine, Some(&cudnn));
+    assert_eq!(elevated, [cudnn.clone(), r"C:\Windows\system32".into(), r"C:\cuda\bin".into()]);
+    let normal = modes::search_path(false, own, machine, Some(&cudnn));
+    assert_eq!(normal, [cudnn, r"C:\planted".into(), r"C:\mine".into()]);
+}
