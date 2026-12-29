@@ -16,3 +16,11 @@ Left over from plan 1 (voice that speaks), for later.
   - An unreadable line is slow in a non-default mode (the CPU model is loaded to try it).
   - A very long, slow piece could pass the worker's size or time limit.
   - After a one-off failure the CPU is used until the choice changes; add "Try again".
+- Installers (built 2026-12-29) install for the current user only. The system-wide install with
+  User and System tabs is not built.
+- Security: the voice DLL is registered machine-wide but sits in a user-writable folder, so
+  another program of the same user could replace it and have it loaded by an elevated program.
+  Installing the program under Program Files would close that (needs the administrator the
+  registration already asks for).
+- Choosing which languages' models to download: the Hebrew pronunciation model (297 MB) is
+  always taken.
