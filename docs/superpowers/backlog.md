@@ -7,3 +7,9 @@ Left over from plan 1 (voice that speaks), for later.
 - The GPU engine gives no attention, so word highlighting there falls back to an estimate.
 
 - Run modes: Intel OpenVINO, and downloadable runtime packs built by GitHub Actions (CUDA, OpenVINO).
+- Run modes, minor findings left from review:
+  - `directml:<index>` can mean another card after docking or a display change; store the card's name too.
+  - Test speed does not notice a sentence or a model load already under way when it starts.
+  - An unreadable line is slow in a non-default mode (the CPU model is loaded to try it).
+  - A very long, slow piece could pass the worker's size or time limit.
+  - After a one-off failure the CPU is used until the choice changes; add "Try again".
