@@ -18,6 +18,8 @@ use bluetts_host::{
     settings,
     take,
     speak::{BlueSynth, LazySynth, Synth},
+    modes::Mode,
+    worker,
 };
 use windows::Win32::Foundation::HANDLE;
 use windows_registry::CURRENT_USER;
@@ -46,7 +48,27 @@ fn log_to_file() {
     }
 }
 
+/// `--worker <mode>`: speaks in that mode for the helper that started us, over
+/// stdin and stdout. Its log lines go wherever the helper's do.
+fn work(mode: &str) {
+    let Some(mode) = Mode::parse(mode) else {
+        eprintln!("unknown run mode {mode}");
+        std::process::exit(2);
+    };
+    let models = bluetts_voices::home().join("models");
+    let mut synth = LazySynth::new(move || {
+        Ok(Box::new(BlueSynth::load_mode(&models, &mode)?) as Box<dyn Synth>)
+    });
+    if let Err(e) = worker::serve(std::io::stdin().lock(), std::io::stdout().lock(), &mut synth) {
+        eprintln!("worker: {e}");
+    }
+}
+
 fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).is_some_and(|arg| arg == worker::ARG) {
+        return work(args.get(2).map_or("", String::as_str));
+    }
     log_to_file();
     let settings_asked = std::env::args().any(|a| a == "--settings");
     let pipe = bluetts_protocol::pipe_name();

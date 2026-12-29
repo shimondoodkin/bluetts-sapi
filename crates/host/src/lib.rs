@@ -10,6 +10,7 @@ pub mod settings;
 pub mod speak;
 pub mod take;
 pub mod text;
+pub mod worker;
 
 use std::{
     path::{Path, PathBuf},

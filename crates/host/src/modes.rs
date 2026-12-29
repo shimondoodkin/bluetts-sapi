@@ -66,7 +66,7 @@ impl Machine {
 }
 
 /// The cuDNN folder: one already on the search path, else NVIDIA's own place.
-fn cudnn() -> Option<PathBuf> {
+pub fn cudnn() -> Option<PathBuf> {
     let path = std::env::var_os("PATH").unwrap_or_default();
     std::env::split_paths(&path).find(|dir| dir.join(CUDNN_DLL).is_file()).or_else(|| {
         cudnn_under(&PathBuf::from(std::env::var_os("ProgramFiles")?).join(r"NVIDIA\CUDNN"))
