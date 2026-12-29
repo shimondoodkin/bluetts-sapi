@@ -228,8 +228,8 @@ begin
       Download.Download;
     except
       if not Download.AbortedByUser then
-        SuppressibleMsgBox('A download failed: ' + GetExceptionMessage +
-          #13#10#13#10'Try again, untick it, or use the offline installers.', mbCriticalError, MB_OK, IDOK);
+        SuppressibleMsgBox('A download failed: ' + GetExceptionMessage + #13#10#13#10 +
+          'Try again, untick it, or use the offline installers.', mbCriticalError, MB_OK, IDOK);
       Result := False;
     end;
   finally
