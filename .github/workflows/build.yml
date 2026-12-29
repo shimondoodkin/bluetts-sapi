@@ -55,9 +55,9 @@ jobs:
 
       - name: Test
         shell: pwsh
-        run: |
-          $env:BLUETTS_ORT_DLL = "$PWD\target\installer\bin\onnxruntime.dll"
-          cargo test --release --locked --workspace
+        # The runner is an administrator, so the program ignores the BLUETTS_*
+        # overrides here.
+        run: cargo test --release --locked --workspace --no-fail-fast
 
       - name: Inno Setup
         run: choco install innosetup --no-progress -y

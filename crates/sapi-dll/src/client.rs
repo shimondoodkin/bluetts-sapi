@@ -255,6 +255,8 @@ mod tests {
 
     use bluetts_protocol::{Fragment, Request, read_frame, write_frame};
     use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::Security::Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1};
+    use windows::Win32::Security::SECURITY_ATTRIBUTES;
     use windows::Win32::Storage::FileSystem::PIPE_ACCESS_DUPLEX;
     use windows::Win32::System::Pipes::{ConnectNamedPipe, CreateNamedPipeW, PIPE_TYPE_BYTE};
     use windows::core::HSTRING;
@@ -263,9 +265,20 @@ mod tests {
         format!(r"\\.\pipe\bluetts-client-{}-{test}", std::process::id())
     }
 
+    /// A stand-in helper's pipe. Like the helper it names this user as owner:
+    /// an elevated process's objects otherwise belong to the administrators.
     fn instance(name: &str) -> File {
+        let sddl = HSTRING::from(format!("O:{}", bluetts_protocol::user_sid().unwrap()));
         unsafe {
-            let handle = CreateNamedPipeW(&HSTRING::from(name), PIPE_ACCESS_DUPLEX, PIPE_TYPE_BYTE, 255, 65536, 65536, 0, None);
+            let mut descriptor = PSECURITY_DESCRIPTOR::default();
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(&sddl, SDDL_REVISION_1, &mut descriptor, None).unwrap();
+            let attributes = SECURITY_ATTRIBUTES {
+                nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+                lpSecurityDescriptor: descriptor.0,
+                bInheritHandle: false.into(),
+            };
+            let handle = CreateNamedPipeW(&HSTRING::from(name), PIPE_ACCESS_DUPLEX, PIPE_TYPE_BYTE, 255, 65536, 65536, 0, Some(&attributes));
+            LocalFree(HLOCAL(descriptor.0));
             assert!(!handle.is_invalid());
             File::from_raw_handle(handle.0)
         }
