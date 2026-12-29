@@ -76,5 +76,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: target/installer/out/*.exe
-          make_latest: true
+          # A test release until the installers have been tried; v1.2.0 stays Latest.
+          prerelease: true
+          make_latest: false
           body_path: docs/release-notes.md

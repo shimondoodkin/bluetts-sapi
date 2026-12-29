@@ -1,5 +1,8 @@
 ## BlueTTS for Windows (SAPI 5)
 
+**Test release:** the installers have not been tried yet. For the finished old
+engine, take v1.2.0.
+
 Hebrew, English, German, Spanish, Italian and Russian voices for any Windows
 program that reads text aloud. Unsigned: Windows SmartScreen may ask you to
 choose **More info**, then **Run anyway**.
@@ -20,3 +23,6 @@ your computer can use and downloads it.
 | `BlueTTS-Runtime-CUDA.exe` | fastest on NVIDIA (also needs CUDA 12 and cuDNN 9) |
 
 Making the voices appear in programs needs an administrator once.
+
+The models and voices come from their authors and keep their own licences; see
+[the README](https://github.com/shimondoodkin/light-blue-tts-sapi/blob/bluetts/README.md#the-models).
