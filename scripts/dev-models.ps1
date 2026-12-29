@@ -18,7 +18,7 @@ foreach ($m in [regex]::Matches($registry, 'url:\s*"([^"]+/(vector_estimator\.in
 }
 
 $wanted = 'duration_predictor_style.onnx', 'text_encoder.onnx', 'vocoder.onnx', 'vector_estimator.int8.onnx',
-    'vocab.json', 'tts.json', 'renikud-plus.onnx', 'reference_encoder.onnx'
+    'vector_estimator.onnx', 'vocab.json', 'tts.json', 'renikud-plus.onnx', 'reference_encoder.onnx'
 $wanted += $pinned.Keys | Where-Object { $_ -like 'voices/*' }
 $wanted += $pinned.Keys | Where-Object { $_ -like 'polyg2p/*' }
 

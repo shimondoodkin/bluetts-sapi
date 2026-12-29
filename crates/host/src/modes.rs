@@ -1,0 +1,124 @@
+//! The ways the models can run, and which of them this computer can.
+
+use std::path::{Path, PathBuf};
+
+use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, IDXGIFactory1};
+
+/// The step model every mode but the default needs.
+const FULL_MODEL: &str = "vector_estimator.onnx";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// The default: the small step model on the CPU.
+    CpuInt8,
+    CpuFull,
+    /// A graphics card through DirectML, by its DXGI index.
+    DirectMl(u32),
+    Cuda,
+    /// The model author's own engine for the step model.
+    GpuEngine,
+}
+
+impl Mode {
+    /// As settings files have it.
+    pub fn id(&self) -> String {
+        match self {
+            Mode::CpuInt8 => "cpu-int8".into(),
+            Mode::CpuFull => "cpu-full".into(),
+            Mode::DirectMl(card) => format!("directml:{card}"),
+            Mode::Cuda => "cuda".into(),
+            Mode::GpuEngine => "gpu-engine".into(),
+        }
+    }
+
+    pub fn parse(id: &str) -> Option<Mode> {
+        Some(match id {
+            "cpu-int8" => Mode::CpuInt8,
+            "cpu-full" => Mode::CpuFull,
+            "cuda" => Mode::Cuda,
+            "gpu-engine" => Mode::GpuEngine,
+            _ => Mode::DirectMl(id.strip_prefix("directml:")?.parse().ok()?),
+        })
+    }
+}
+
+/// What decides which modes this computer can run.
+pub struct Machine {
+    pub models: PathBuf,
+    /// The folder the helper is in, where extra runtimes go.
+    pub helper: PathBuf,
+    /// Graphics cards with their DXGI index.
+    pub adapters: Vec<(u32, String)>,
+}
+
+impl Machine {
+    pub fn detect(models: &Path, helper: &Path) -> Self {
+        Self { models: models.into(), helper: helper.into(), adapters: adapters() }
+    }
+
+    /// Where the CUDA build of ONNX Runtime goes.
+    pub fn cuda_dll(&self) -> PathBuf {
+        self.helper.join(r"runtimes\cuda\onnxruntime.dll")
+    }
+}
+
+/// The real graphics cards, or none if Windows will not say.
+fn adapters() -> Vec<(u32, String)> {
+    // SAFETY: plain DXGI enumeration; every call's result is checked.
+    unsafe {
+        let Ok(factory) = CreateDXGIFactory1::<IDXGIFactory1>() else { return Vec::new() };
+        (0..)
+            .map_while(|i| factory.EnumAdapters1(i).ok().map(|adapter| (i, adapter)))
+            .filter_map(|(i, adapter)| {
+                let desc = adapter.GetDesc1().ok()?;
+                if desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0 {
+                    return None;
+                }
+                let end = desc.Description.iter().position(|&c| c == 0).unwrap_or(desc.Description.len());
+                Some((i, String::from_utf16_lossy(&desc.Description[..end])))
+            })
+            .collect()
+    }
+}
+
+/// One line of the "How voices run" list.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct Choice {
+    pub id: String,
+    pub label: String,
+    /// Why this computer cannot run it.
+    pub unavailable: Option<String>,
+}
+
+fn choice(mode: Mode, label: impl Into<String>, unavailable: Option<String>) -> Choice {
+    Choice { id: mode.id(), label: label.into(), unavailable }
+}
+
+pub fn list(machine: &Machine) -> Vec<Choice> {
+    let full = (!machine.models.join(FULL_MODEL).is_file())
+        .then(|| "needs the full-size model, which is not installed".to_owned());
+    let no_card = || "no graphics card was found".to_owned();
+    let mut list = vec![
+        choice(Mode::CpuInt8, "CPU, small model (default)", None),
+        choice(Mode::CpuFull, "CPU, full-size model", full.clone()),
+    ];
+    for (i, name) in &machine.adapters {
+        list.push(choice(Mode::DirectMl(*i), format!("{name} (DirectX)"), full.clone()));
+    }
+    let cuda = full.clone().or_else(|| {
+        if !machine.adapters.iter().any(|(_, name)| name.contains("NVIDIA")) {
+            Some("needs an NVIDIA graphics card".to_owned())
+        } else {
+            (!machine.cuda_dll().is_file()).then(|| r"the runtime is not installed (runtimes\cuda)".to_owned())
+        }
+    });
+    list.push(choice(Mode::Cuda, "NVIDIA CUDA", cuda));
+    let engine = full.or_else(|| machine.adapters.is_empty().then(no_card));
+    list.push(choice(Mode::GpuEngine, "Graphics card, the model author's engine", engine));
+    list.push(Choice {
+        id: "openvino".into(),
+        label: "Intel OpenVINO".into(),
+        unavailable: Some("not installed".into()),
+    });
+    list
+}

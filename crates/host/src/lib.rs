@@ -2,6 +2,7 @@
 
 pub mod align;
 pub mod lifetime;
+pub mod modes;
 pub mod panel;
 pub mod preview;
 pub mod server;

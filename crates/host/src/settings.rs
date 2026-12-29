@@ -20,11 +20,13 @@ pub struct Settings {
     pub silent_secs: Option<u64>,
     /// Never leave, and start at sign-in.
     pub keep_running: bool,
+    /// How the voices run: a [`crate::modes::Mode`] id.
+    pub run: String,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { unused_secs: Some(120), silent_secs: Some(600), keep_running: false }
+        Self { unused_secs: Some(120), silent_secs: Some(600), keep_running: false, run: "cpu-int8".into() }
     }
 }
 
@@ -94,7 +96,7 @@ mod tests {
     #[test]
     fn defaults_are_two_and_ten_minutes() {
         let s = load(&dir("defaults"));
-        assert_eq!(s, Settings { unused_secs: Some(120), silent_secs: Some(600), keep_running: false });
+        assert_eq!(s, Settings { unused_secs: Some(120), silent_secs: Some(600), keep_running: false, run: "cpu-int8".into() });
     }
 
     #[test]
@@ -109,7 +111,7 @@ mod tests {
     #[test]
     fn never_is_saved_as_never() {
         let d = dir("never");
-        let s = Settings { unused_secs: None, silent_secs: Some(3600), keep_running: false };
+        let s = Settings { unused_secs: None, silent_secs: Some(3600), keep_running: false, run: "cuda".into() };
         save(&d, &s).unwrap();
         save(&d, &s).unwrap();
         assert_eq!(load(&d), s);

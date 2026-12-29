@@ -1,0 +1,74 @@
+use std::fs;
+use std::path::PathBuf;
+
+use bluetts_host::modes::{self, Machine, Mode};
+use bluetts_host::settings::Settings;
+
+fn folder(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("bluetts-modes-{}-{name}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn machine(name: &str, full_model: bool, cuda: bool, cards: &[&str]) -> Machine {
+    let dir = folder(name);
+    if full_model {
+        fs::write(dir.join("vector_estimator.onnx"), "x").unwrap();
+    }
+    if cuda {
+        fs::create_dir_all(dir.join(r"runtimes\cuda")).unwrap();
+        fs::write(dir.join(r"runtimes\cuda\onnxruntime.dll"), "x").unwrap();
+    }
+    let adapters = cards.iter().enumerate().map(|(i, c)| (i as u32, c.to_string())).collect();
+    Machine { models: dir.clone(), helper: dir, adapters }
+}
+
+fn reason(machine: &Machine, id: &str) -> Option<String> {
+    modes::list(machine).into_iter().find(|c| c.id == id).unwrap().unavailable
+}
+
+#[test]
+fn every_id_reads_back() {
+    for mode in [Mode::CpuInt8, Mode::CpuFull, Mode::DirectMl(1), Mode::Cuda, Mode::GpuEngine] {
+        assert_eq!(Mode::parse(&mode.id()), Some(mode));
+    }
+    assert_eq!(Mode::DirectMl(1).id(), "directml:1");
+    for bad in ["", "directml:x", "directml", "openvino", "cpu"] {
+        assert_eq!(Mode::parse(bad), None, "{bad}");
+    }
+}
+
+#[test]
+fn only_int8_without_the_full_model() {
+    let m = machine("no-full", false, true, &["NVIDIA X"]);
+    assert_eq!(reason(&m, "cpu-int8"), None);
+    for id in ["cpu-full", "directml:0", "cuda", "gpu-engine"] {
+        assert!(reason(&m, id).unwrap().contains("full-size model"), "{id}");
+    }
+}
+
+#[test]
+fn cuda_needs_its_folder_and_an_nvidia_card() {
+    let m = machine("no-cuda", true, false, &["NVIDIA X"]);
+    assert!(reason(&m, "cuda").unwrap().contains(r"runtimes\cuda"));
+    let m = machine("no-nvidia", true, true, &["Intel Iris"]);
+    assert!(reason(&m, "cuda").unwrap().contains("NVIDIA"));
+    let m = machine("cuda", true, true, &["Intel Iris", "NVIDIA X"]);
+    assert_eq!(reason(&m, "cuda"), None);
+}
+
+#[test]
+fn one_directml_choice_per_card() {
+    let m = machine("cards", true, false, &["Intel Iris", "NVIDIA X"]);
+    let cards: Vec<_> = modes::list(&m).into_iter().filter(|c| c.id.starts_with("directml")).collect();
+    assert_eq!(cards.len(), 2);
+    assert!(cards[1].label.contains("NVIDIA X") && cards[1].unavailable.is_none());
+    assert!(reason(&m, "openvino").unwrap().contains("not installed"));
+}
+
+#[test]
+fn old_settings_still_read() {
+    let s: Settings = serde_json::from_str(r#"{"unused_secs":1,"silent_secs":2,"keep_running":false}"#).unwrap();
+    assert_eq!(s.run, "cpu-int8");
+}
