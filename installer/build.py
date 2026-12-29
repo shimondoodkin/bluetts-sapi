@@ -4,7 +4,7 @@ of the helper and of both voice DLLs.
     python installer/build.py --version 2.0.0 --tag v2.0.0 [--prepare-only]
 
 Downloads ONNX Runtime from its publishers (NuGet, GitHub) and the models from
-our Hugging Face repository (installer/models.json), then runs Inno Setup.
+their authors on Hugging Face (installer/models.json), then runs Inno Setup.
 --prepare-only stops before that and needs neither the builds nor Inno Setup.
 """
 
@@ -112,7 +112,9 @@ def file_lines(files: list[tuple[Path, str]]) -> str:
 def write_lists(manifest: dict, models: Path, runtimes: Path) -> dict[str, Path]:
     """The Inno Setup include files, by KIND."""
     lists = {}
-    calls = "".join(f"  AddModel('{f['path']}', '{f['sha256']}', '{f['set']}');\n" for f in manifest["files"])
+    calls = "".join(
+        f"  AddModel('{f['path']}', '{f['url']}', '{f['sha256']}', '{f['set']}');\n" for f in manifest["files"]
+    )
     lists["setup"] = WORK / "models.pas.inc"
     lists["setup"].write_text(f"procedure AddModels;\nbegin\n{calls}end;\n", encoding="utf-8")
     for part in ("basic", "full", "voice"):
@@ -141,8 +143,7 @@ def main() -> None:
     unpack(ORT_CUDA, {f"lib/{dll}": runtimes / "cuda" / dll for dll in CUDA_DLLS})
     openvino_runtime(runtimes / "openvino")
     for entry in manifest["files"]:
-        url = f"https://huggingface.co/{manifest['repo']}/resolve/{manifest['revision']}/{entry['path']}"
-        path = download(url, models / entry["path"])
+        path = download(entry["url"], models / entry["path"])
         if sha256(path) != entry["sha256"]:
             sys.exit(f"hash mismatch: {entry['path']}")
     lists = write_lists(manifest, models, runtimes)
@@ -158,8 +159,6 @@ def main() -> None:
         "OUT": OUT,
         "BIN": bin_folder,
         "ICON": ROOT / "crates" / "host" / "icons" / "icon.ico",
-        "REPO": manifest["repo"],
-        "REVISION": manifest["revision"],
     }
     for part in ("basic", "full", "voice"):
         size = sum(f["size"] for f in manifest["files"] if f["set"] == part)

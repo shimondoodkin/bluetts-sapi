@@ -104,3 +104,21 @@ Ti, idle and plugged in, median of 5: CPU small 0.21, CPU full-size 0.29, Iris X
 DirectX 0.32, GTX DirectX 0.22, CUDA 0.06, author's engine 0.09. Iris Xe OpenVINO, measured later over
 3 rounds, 0.14 (CPU small 0.21 in the same rounds). A busy computer
 can double or triple them.
+
+## The models
+
+Used unchanged, from [notmax123/BlueV3-onnx](https://huggingface.co/notmax123/BlueV3-onnx)
+and [notmax123/RenikudPlus](https://huggingface.co/notmax123/RenikudPlus): nothing is
+retrained, converted or regenerated, and there is no copy of them to keep.
+`installer/models.json` pins each file's address, size and SHA-256
+(`scripts/models/make_manifest.py` writes it). The int8 step model and int8 Hebrew
+pronunciation model are upstream's own exports; upstream says its int8 Hebrew one
+reads 1 to 2% of words differently from the full one.
+
+The one change is made in memory when the step model is loaded: two attention
+layers are added to its outputs, so that words can be highlighted
+(`vendor/blue-rs/src/align.rs`; `scripts/models/add_attention_outputs.py` writes the
+same thing to a file). No weight changes.
+
+`vocoder.onnx` is under the BigScience OpenRAIL-M licence, whose use restrictions
+apply to whoever uses it; `LICENSES.md`, installed with the models, lists the rest.

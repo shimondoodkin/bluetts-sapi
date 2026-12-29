@@ -144,7 +144,6 @@ end;
 #if KIND == "setup"
 const
   Basic = 1; Voice = 2; Full = 3; OpenVino = 4; Cuda = 5;
-  Models = 'https://huggingface.co/{#REPO}/resolve/{#REVISION}/';
   Release = 'https://github.com/shimondoodkin/light-blue-tts-sapi/releases/download/{#TAG}/';
 
 var
@@ -195,8 +194,8 @@ begin
 end;
 
 // Queues a model file unless the user already has exactly it.
-procedure AddModel(Path, Sha, Part: String);
-var Target, Temp, Url: String;
+procedure AddModel(Path, Url, Sha, Part: String);
+var Target, Temp: String;
 begin
   if not Wanted(Part) then Exit;
   Target := ExpandConstant('{localappdata}\BlueTTS\models\') + Path;
@@ -204,7 +203,6 @@ begin
   if FileExists(Target) then
     if GetSHA256OfFile(Target) = Sha then Exit;
   Temp := 'model' + IntToStr(Paths.Count);
-  Url := Models + Path;
   Download.Add(Url, Temp, Sha);
   Paths.Add(Target);
   Temps.Add(Temp);
