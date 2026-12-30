@@ -113,7 +113,7 @@ def write_lists(manifest: dict, models: Path, runtimes: Path) -> dict[str, Path]
     """The Inno Setup include files, by KIND."""
     lists = {}
     calls = "".join(
-        f"  AddModel('{f['path']}', '{f['url']}', '{f['sha256']}', '{f['set']}');\n" for f in manifest["files"]
+        f"  AddModel('{f['path']}', '{f['url']}', '{f['sha256']}', {f['size']}, '{f['set']}');\n" for f in manifest["files"]
     )
     lists["setup"] = WORK / "models.pas.inc"
     lists["setup"].write_text(f"procedure AddModels;\nbegin\n{calls}end;\n", encoding="utf-8")
@@ -174,8 +174,9 @@ def main() -> None:
     for kind in ("app", "basic", "full", "voice", "cuda", "openvino"):
         compile_(kind)
     # The online setup checks the runtimes it downloads against these very builds.
-    defines["CUDA_SHA"] = sha256(OUT / "BlueTTS-Runtime-CUDA.exe")
-    defines["OPENVINO_SHA"] = sha256(OUT / "BlueTTS-Runtime-OpenVINO.exe")
+    for name, file in (("CUDA", "BlueTTS-Runtime-CUDA.exe"), ("OPENVINO", "BlueTTS-Runtime-OpenVINO.exe")):
+        defines[f"{name}_SHA"] = sha256(OUT / file)
+        defines[f"{name}_SIZE"] = (OUT / file).stat().st_size
     compile_("setup")
     for path in sorted(OUT.glob("*.exe")):
         print(f"{path.name}: {path.stat().st_size / 2**20:,.0f} MB")

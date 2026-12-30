@@ -65,6 +65,16 @@ jobs:
       - name: Installers
         run: python installer/build.py --version ${{ steps.version.outputs.version }} --tag ${{ steps.version.outputs.tag }}
 
+      - name: Downloads that are cut off carry on
+        run: python installer/test_download.py
+        env:
+          CI: true
+
+      - name: The setup installs and uninstalls
+        run: python installer/test_setup.py target/installer/out
+        env:
+          CI: true
+
       - uses: actions/upload-artifact@v4
         with:
           name: BlueTTS-installers

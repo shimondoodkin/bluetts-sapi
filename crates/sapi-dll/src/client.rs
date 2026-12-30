@@ -6,6 +6,10 @@ use std::{
     io,
     os::windows::{fs::OpenOptionsExt, io::AsRawHandle},
     path::PathBuf,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc::{self, RecvTimeoutError, SyncSender},
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -28,6 +32,8 @@ use windows::core::{HSTRING, PCWSTR};
 const CONNECT: Duration = Duration::from_secs(10);
 /// The longest silence from the helper, which includes loading the models.
 const REPLY: Duration = Duration::from_secs(60);
+/// Replies taken from the helper before they are played: about a minute.
+const AHEAD: usize = 600;
 /// Lets the pipe's owner learn who we are, never act as us.
 const SECURITY_IDENTIFICATION: u32 = 1 << 16;
 
@@ -138,30 +144,62 @@ enum End {
     Aborted,
 }
 
+/// Takes the helper's replies off the pipe as they come, until the request is
+/// over or nobody wants them.
+fn receive(pipe: &File, replies: SyncSender<io::Result<Reply>>, stop: &AtomicBool) {
+    let mut reader = pipe;
+    let mut heard = Instant::now();
+    while !stop.load(Ordering::Relaxed) {
+        let reply = match waiting(pipe) {
+            Ok(0) if heard.elapsed() > REPLY => Err(io::ErrorKind::TimedOut.into()),
+            Ok(0) => {
+                thread::sleep(Duration::from_millis(5));
+                continue;
+            }
+            Ok(_) => read_frame::<Reply>(&mut reader),
+            Err(e) => Err(e),
+        };
+        let last = matches!(reply, Ok(Reply::Done | Reply::Error(_)) | Err(_));
+        // Waits here while playback is a minute behind; fails once it is left.
+        if replies.send(reply).is_err() || last {
+            return;
+        }
+        heard = Instant::now();
+    }
+}
+
 fn exchange(pipe: &mut File, req: &SpeakRequest, site: &dyn Site, replied: &mut bool) -> io::Result<End> {
     write_frame(pipe, &Request::Speak(req.clone()))?;
-    let mut heard = Instant::now();
-    loop {
-        if site.aborted() {
-            return Ok(End::Aborted);
-        }
-        if waiting(pipe)? == 0 {
-            if heard.elapsed() > REPLY {
-                return Err(io::ErrorKind::TimedOut.into());
+    let pipe = &*pipe;
+    let stop = AtomicBool::new(false);
+    // Writing to the site takes as long as playing does. The helper makes the
+    // next sentence only once this one has been taken, so another thread takes
+    // it: otherwise there is a silence between sentences.
+    thread::scope(|scope| {
+        let (sender, replies) = mpsc::sync_channel(AHEAD);
+        scope.spawn(|| receive(pipe, sender, &stop));
+        let ended = (|| loop {
+            if site.aborted() {
+                return Ok(End::Aborted);
             }
-            thread::sleep(Duration::from_millis(5));
-            continue;
-        }
-        let reply = read_frame::<Reply>(pipe)?;
-        *replied = true;
-        heard = Instant::now();
-        match reply {
-            Reply::Audio(pcm) => site.write(&pcm)?,
-            Reply::Done => return Ok(End::Done),
-            Reply::Error(message) => return Err(io::Error::other(message)),
-            event => site.event(&event),
-        }
-    }
+            let reply = match replies.recv_timeout(Duration::from_millis(5)) {
+                Ok(reply) => reply?,
+                Err(RecvTimeoutError::Timeout) => continue,
+                Err(RecvTimeoutError::Disconnected) => return Err(io::ErrorKind::BrokenPipe.into()),
+            };
+            *replied = true;
+            match reply {
+                Reply::Audio(pcm) => site.write(&pcm)?,
+                Reply::Done => return Ok(End::Done),
+                Reply::Error(message) => return Err(io::Error::other(message)),
+                event => site.event(&event),
+            }
+        })();
+        stop.store(true, Ordering::Relaxed);
+        // Frees a reader waiting for room, so the scope can end.
+        drop(replies);
+        ended
+    })
 }
 
 impl Client {
@@ -421,5 +459,46 @@ mod tests {
         let started = Instant::now();
         assert!(Client::connect_to(&pipe("nobody"), "noa", None).is_err());
         assert!(started.elapsed() < Duration::from_secs(11));
+    }
+
+    /// Plays slowly, as a sound card does, counting what it has been given.
+    #[derive(Default)]
+    struct Speakers(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+
+    impl Site for Speakers {
+        fn aborted(&self) -> bool {
+            false
+        }
+        fn write(&self, _pcm: &[u8]) -> io::Result<()> {
+            thread::sleep(Duration::from_millis(50));
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        }
+        fn event(&self, _reply: &Reply) {}
+    }
+
+    /// The helper makes the next sentence only once this one is sent, so audio
+    /// must be taken from it faster than it is played.
+    #[test]
+    fn the_helper_is_not_held_up_by_playback() {
+        const PIECES: usize = 40;
+        let name = pipe("ahead");
+        let mut server = instance(&name);
+        let played = Speakers::default();
+        let heard = played.0.clone();
+        let serving = thread::spawn(move || {
+            take(&mut server);
+            for _ in 0..PIECES {
+                write_frame(&mut server, &Reply::Audio(vec![0; 8_820])).unwrap();
+            }
+            let played_when_sent = heard.load(std::sync::atomic::Ordering::SeqCst);
+            write_frame(&mut server, &Reply::Done).unwrap();
+            (played_when_sent, server)
+        });
+        let mut client = Client::connect_to(&name, "noa", None).unwrap();
+        client.speak(&request(), &played).unwrap();
+        let (played_when_sent, _server) = serving.join().unwrap();
+        assert_eq!(played.0.load(std::sync::atomic::Ordering::SeqCst), PIECES);
+        assert!(played_when_sent < PIECES / 2, "the helper waited for {played_when_sent} of {PIECES} to play");
     }
 }

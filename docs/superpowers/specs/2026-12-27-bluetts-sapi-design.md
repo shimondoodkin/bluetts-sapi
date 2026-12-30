@@ -235,6 +235,11 @@ Built 2026-12-29 by GitHub Actions (`installer/`), on the `bluetts` branch of
 downloads what is ticked, and a separate offline installer for the program, each set of models
 and each runtime. Current user only for now.
 
+The setup downloads with Windows' own `curl` (`installer/download.iss.inc`): a cut or stalled
+download carries on where it stopped, also in a later run, and is retried quietly; the built-in
+downloader is used only where `curl` is missing. The build installs and uninstalls the setup
+for real (`installer/test_setup.py`) before anything is released.
+
 ## Computers without internet
 
 Offline installers carry the files: see `docs/offline-install.md`. Not yet tried on a computer

@@ -50,6 +50,8 @@ ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
 DisableProgramGroupPage=yes
 WizardStyle=modern
+; Two copies of one installer would write the same files.
+SetupMutex=BlueTTSSetup-{#KIND}
 SetupIconFile={#ICON}
 #if IsProgram
 DefaultDirName={localappdata}\Programs\BlueTTS
@@ -98,6 +100,10 @@ Filename: "{app}\bluetts-host.exe"; Parameters: "--settings"; Description: "Open
 #endif
 
 [Code]
+#if KIND == "setup"
+#include "download.iss.inc"
+#endif
+
 #if IsProgram
 function Regsvr(Dll: String; Uninstall: Boolean; Sys: String): String;
 var Flags: String;
@@ -122,8 +128,30 @@ begin
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/f /im bluetts-host.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
 end;
 
+// A link, such as the developer's to his own models: what it points to stays.
+function IsLink(Folder: String): Boolean;
+var Found: TFindRec;
+begin
+  Result := False;
+  if not FindFirst(Folder, Found) then Exit;
+  Result := Found.Attributes and $400 <> 0;
+  FindClose(Found);
+end;
+
+procedure RemoveDownloads;
+var Data: String;
+begin
+  Data := ExpandConstant('{localappdata}\BlueTTS\');
+  DelTree(Data + 'downloads', True, True, True);
+  if not DirExists(Data + 'models') or IsLink(Data + 'models') then Exit;
+  if SuppressibleMsgBox('Delete the downloaded speech models too? Your own voices stay.',
+      mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES then
+    DelTree(Data + 'models', True, True, True);
+end;
+
 procedure CurUninstallStepChanged(Step: TUninstallStep);
 begin
+  if Step = usPostUninstall then RemoveDownloads;
   if Step = usUninstall then begin
     StopHelper;
     RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'BlueTTS');
@@ -147,8 +175,12 @@ const
   Release = 'https://github.com/shimondoodkin/light-blue-tts-sapi/releases/download/{#TAG}/';
 
 var
+  // Used only where Windows has no curl.
   Download: TDownloadWizardPage;
-  Paths, Temps: TStringList;
+  // What to fetch: where each file goes, from where, what it must be and,
+  // once fetched, where it waits until the program is installed.
+  Targets, Urls, Shas, Sources: TStringList;
+  Sizes: array of Integer;
 
 function HasCard(Maker: String): Boolean;
 var Names: TArrayOfString; I: Integer; Key, Card: String;
@@ -183,8 +215,11 @@ end;
 procedure InitializeWizard;
 begin
   Download := CreateDownloadPage('Downloading', 'This can take a while; the files are large.', nil);
-  Paths := TStringList.Create;
-  Temps := TStringList.Create;
+  FetchInit;
+  Targets := TStringList.Create;
+  Urls := TStringList.Create;
+  Shas := TStringList.Create;
+  Sources := TStringList.Create;
 end;
 
 function Wanted(Part: String): Boolean;
@@ -193,35 +228,77 @@ begin
     ((Part = 'full') and (WizardIsComponentSelected('cuda') or WizardIsComponentSelected('openvino')));
 end;
 
+procedure AddFile(Target, Url, Sha: String; Size: Integer);
+var N: Integer;
+begin
+  N := Targets.Count;
+  Targets.Add(Target);
+  Urls.Add(Url);
+  Shas.Add(Sha);
+  Sources.Add('');
+  SetArrayLength(Sizes, N + 1);
+  Sizes[N] := Size;
+end;
+
 // Queues a model file unless the user already has exactly it.
-procedure AddModel(Path, Url, Sha, Part: String);
-var Target, Temp: String;
+procedure AddModel(Path, Url, Sha: String; Size: Integer; Part: String);
+var Target: String;
 begin
   if not Wanted(Part) then Exit;
   Target := ExpandConstant('{localappdata}\BlueTTS\models\') + Path;
   StringChangeEx(Target, '/', '\', True);
-  if FileExists(Target) then
-    if GetSHA256OfFile(Target) = Sha then Exit;
-  Temp := 'model' + IntToStr(Paths.Count);
-  Download.Add(Url, Temp, Sha);
-  Paths.Add(Target);
-  Temps.Add(Temp);
+  if Matches(Target, Sha) then Exit;
+  AddFile(Target, Url, Sha, Size);
 end;
 
 #include MODEL_LIST
 
-function NextButtonClick(Page: Integer): Boolean;
+function Downloads: String;
+begin
+  Result := ExpandConstant('{localappdata}\BlueTTS\downloads\');
+end;
+
+// Fetches the queue with curl. What has arrived is kept for the next try.
+function FetchAll: Boolean;
+var I, Before, Total: Integer; Why, Name: String;
 begin
   Result := True;
-  if Page <> wpReady then Exit;
+  Total := 0;
+  for I := 0 to Targets.Count - 1 do
+    Total := Total + Sizes[I];
+  Before := 0;
+  FetchStopped := False;
+  FetchPage.Show;
+  try
+    for I := 0 to Targets.Count - 1 do begin
+      Name := ExtractFileName(Targets[I]);
+      FetchPage.SetText(Format('File %d of %d: %s', [I + 1, Targets.Count, Name]), '');
+      FetchPage.SetProgress(Before div 1024, Total div 1024);
+      if not Fetch(Urls[I], Shas[I], Downloads, Sizes[I], Before, Total, Why) then begin
+        Result := False;
+        if not FetchStopped then
+          SuppressibleMsgBox('Could not download ' + Name + ': ' + Why + #13#10#13#10 +
+            'What has arrived is kept: press Install to carry on, even after closing setup. ' +
+            'You can also untick it, or use the offline installers.', mbCriticalError, MB_OK, IDOK);
+        Break;
+      end;
+      Sources[I] := Downloads + Shas[I];
+      Before := Before + Sizes[I];
+    end;
+  finally
+    FetchPage.Hide;
+  end;
+end;
+
+function DownloadAll: Boolean;
+var I: Integer;
+begin
+  Result := True;
   Download.Clear;
-  Paths.Clear;
-  Temps.Clear;
-  AddModels;
-  if Wanted('openvino') then
-    Download.Add(Release + 'BlueTTS-Runtime-OpenVINO.exe', 'openvino.exe', '{#OPENVINO_SHA}');
-  if Wanted('cuda') then
-    Download.Add(Release + 'BlueTTS-Runtime-CUDA.exe', 'cuda.exe', '{#CUDA_SHA}');
+  for I := 0 to Targets.Count - 1 do begin
+    Download.Add(Urls[I], 'file' + IntToStr(I), Shas[I]);
+    Sources[I] := ExpandConstant('{tmp}\file') + IntToStr(I);
+  end;
   Download.Show;
   try
     try
@@ -237,6 +314,41 @@ begin
   end;
 end;
 
+function NextButtonClick(Page: Integer): Boolean;
+begin
+  Result := True;
+  if Page <> wpReady then Exit;
+  Targets.Clear;
+  Urls.Clear;
+  Shas.Clear;
+  Sources.Clear;
+  AddModels;
+  if Wanted('openvino') then
+    AddFile(ExpandConstant('{tmp}\openvino.exe'), Release + 'BlueTTS-Runtime-OpenVINO.exe', '{#OPENVINO_SHA}', {#OPENVINO_SIZE});
+  if Wanted('cuda') then
+    AddFile(ExpandConstant('{tmp}\cuda.exe'), Release + 'BlueTTS-Runtime-CUDA.exe', '{#CUDA_SHA}', {#CUDA_SIZE});
+  if HaveCurl then Result := FetchAll
+  else Result := DownloadAll;
+end;
+
+// Puts what was fetched where it belongs.
+procedure Place;
+var I, J: Integer; Again: Boolean;
+begin
+  for I := 0 to Targets.Count - 1 do begin
+    // Two targets can want the same file: copy it until the last one.
+    Again := False;
+    for J := I + 1 to Targets.Count - 1 do
+      if Shas[J] = Shas[I] then Again := True;
+    ForceDirectories(ExtractFileDir(Targets[I]));
+    DeleteFile(Targets[I]);
+    if Again or not RenameFile(Sources[I], Targets[I]) then
+      if not CopyFile(Sources[I], Targets[I], False) then
+        SuppressibleMsgBox('Could not write ' + Targets[I], mbError, MB_OK, IDOK);
+  end;
+  DelTree(Downloads, True, True, True);
+end;
+
 procedure Runtime(Name: String);
 var Code: Integer;
 begin
@@ -247,20 +359,17 @@ begin
 end;
 
 procedure CurStepChanged(Step: TSetupStep);
-var I: Integer; From: String;
 begin
   if Step <> ssPostInstall then Exit;
-  for I := 0 to Paths.Count - 1 do begin
-    From := ExpandConstant('{tmp}\') + Temps[I];
-    ForceDirectories(ExtractFileDir(Paths[I]));
-    DeleteFile(Paths[I]);
-    if not RenameFile(From, Paths[I]) then
-      if not CopyFile(From, Paths[I], False) then
-        SuppressibleMsgBox('Could not write ' + Paths[I], mbError, MB_OK, IDOK);
-  end;
+  Place;
   Runtime('openvino');
   Runtime('cuda');
   Registered;
+end;
+
+procedure DeinitializeSetup;
+begin
+  StopCurl;
 end;
 #endif
 

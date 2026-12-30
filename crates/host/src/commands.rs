@@ -2,8 +2,8 @@
 
 use std::{
     path::PathBuf,
-    sync::{Arc, Mutex, PoisonError, atomic::{AtomicU64, Ordering}},
-    time::Instant,
+    sync::{Arc, Mutex, PoisonError, atomic::AtomicU64},
+    time::{Duration, Instant},
 };
 
 use bluetts_host::{
@@ -228,17 +228,20 @@ pub fn test_speed(helper: State<Helper>, id: &str) -> Answer<Speed> {
     let mode = Mode::parse(id).ok_or("this mode cannot be tested")?;
     let voice = helper.panel.list().into_iter().find(|v| v.enabled);
     let voice = voice.ok_or("turn a voice on first")?;
-    let asked = helper.spoken.load(Ordering::Relaxed);
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     // Starting the process and loading its models is the loading time.
     let started = Instant::now();
     let mut synth = told(WorkerSynth::spawn(&exe, &mode))?;
     let loading = started.elapsed().as_secs_f32();
-    let mut speed = told(speed::measure(&mut synth, &voice))?;
-    speed.load_secs += loading;
-    if helper.spoken.load(Ordering::Relaxed) != asked {
-        return Err("a program was speaking during the test; try again".into());
-    }
+    // Only the first run loads the models, so only it knows how long that takes.
+    let mut models = None;
+    let speed = told(speed::undisturbed(&helper.spoken, Duration::from_secs(2), || {
+        let speed = speed::measure(&mut synth, &voice)?;
+        models.get_or_insert(speed.load_secs);
+        Ok(speed)
+    }))?;
+    let mut speed = speed.ok_or("a program was speaking during the test; try again")?;
+    speed.load_secs = loading + models.unwrap_or_default();
     Ok(speed)
 }
 

@@ -1,7 +1,6 @@
 ## BlueTTS for Windows (SAPI 5)
 
-**Test release:** the installers have not been tried yet. For the finished old
-engine, take v1.2.0.
+**Test release.** For the finished old engine, take v1.2.0.
 
 Hebrew, English, German, Spanish, Italian and Russian voices for any Windows
 program that reads text aloud. Unsigned: Windows SmartScreen may ask you to
