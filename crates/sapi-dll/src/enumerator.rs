@@ -18,15 +18,30 @@ pub fn voices() -> Result<IEnumSpObjectTokens> {
         .or_else(|_| build(&Catalog::default(), tokens::ROOT))
 }
 
+/// The list Chrome, Edge and other Chromium programs read.
+pub fn voices_per_language() -> Result<IEnumSpObjectTokens> {
+    build_per_language(&bluetts_voices::load(&bluetts_voices::home()), tokens::PER_LANGUAGE_ROOT)
+        .or_else(|_| build_per_language(&Catalog::default(), tokens::PER_LANGUAGE_ROOT))
+}
+
 pub fn build(catalog: &Catalog, root: &str) -> Result<IEnumSpObjectTokens> {
     // A failed sync (a read-only registry) still lists the keys that exist.
     let _ = tokens::sync(catalog, root, &format!("{{{ENGINE_CLSID_STR}}}"));
+    list(root, catalog.voices.iter().filter(|v| v.enabled).map(|v| v.id.clone()))
+}
+
+pub fn build_per_language(catalog: &Catalog, root: &str) -> Result<IEnumSpObjectTokens> {
+    let _ = tokens::sync_per_language(catalog, root, &format!("{{{ENGINE_CLSID_STR}}}"));
+    list(root, catalog.voices.iter().filter(|v| v.enabled).flat_map(|v| tokens::token_ids(&v.id)))
+}
+
+fn list(root: &str, ids: impl Iterator<Item = String>) -> Result<IEnumSpObjectTokens> {
     unsafe {
         let builder: ISpObjectTokenEnumBuilder =
             CoCreateInstance(&SpObjectTokenEnum, None, CLSCTX_INPROC_SERVER)?;
         builder.SetAttribs(PCWSTR::null(), PCWSTR::null())?;
-        for voice in catalog.voices.iter().filter(|v| v.enabled) {
-            if let Ok(token) = open(&format!(r"HKEY_CURRENT_USER\{root}\{}", voice.id)) {
+        for id in ids {
+            if let Ok(token) = open(&format!(r"HKEY_CURRENT_USER\{root}\{id}")) {
                 builder.AddTokens(1, &Some(token))?;
             }
         }
@@ -104,6 +119,21 @@ mod tests {
             let mut count = 9;
             voices.GetCount(&mut count).unwrap();
             assert_eq!(count, 0);
+        }
+    }
+
+    #[test]
+    fn the_onecore_list_has_a_token_for_each_language() {
+        let root = Root::new("onecore");
+        let catalog = Catalog { voices: vec![voice("on", true), voice("off", false)] };
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            let voices = build_per_language(&catalog, &root.0).unwrap();
+            let mut count = 0;
+            voices.GetCount(&mut count).unwrap();
+            assert_eq!(count, 6);
+            let token = voices.Item(1).unwrap();
+            assert_eq!(take(token.GetStringValue(None).unwrap()), "BlueTTS V on (English)");
         }
     }
 }

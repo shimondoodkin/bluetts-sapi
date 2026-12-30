@@ -50,6 +50,22 @@ pub struct Catalog {
     pub voices: Vec<Voice>,
 }
 
+impl Catalog {
+    /// The enabled voice a token id names. `noa@de` is Noa, reading Latin text
+    /// as German.
+    pub fn speaking(&self, token_id: &str) -> Option<Voice> {
+        let (id, language) = match token_id.split_once('@') {
+            Some((id, language)) => (id, Some(language)),
+            None => (token_id, None),
+        };
+        let mut voice = self.voices.iter().find(|v| v.enabled && v.id == id)?.clone();
+        if let Some(language @ ("en" | "de" | "es" | "it")) = language {
+            voice.latin_lang = language.into();
+        }
+        Some(voice)
+    }
+}
+
 /// `BLUETTS_HOME`, else `%LOCALAPPDATA%\BlueTTS`.
 pub fn home() -> PathBuf {
     match std::env::var_os("BLUETTS_HOME") {
@@ -276,5 +292,18 @@ mod tests {
         save(&d, &c).unwrap();
         save(&d, &c).unwrap(); // replacing an existing file works too
         assert_eq!(load(&d).voices, c.voices);
+    }
+
+    #[test]
+    fn a_language_token_finds_its_voice_and_reads_latin_text_in_that_language() {
+        let catalog = defaults();
+        let found = |id| catalog.speaking(id).map(|v| (v.id, v.latin_lang));
+        let noa = |lang: &str| Some(("noa".to_string(), lang.to_string()));
+        assert_eq!(found("noa"), noa("en"));
+        assert_eq!(found("noa@de"), noa("de"));
+        // Russian and Hebrew are known by their letters; Latin text stays as set.
+        assert_eq!(found("noa@ru"), noa("en"));
+        assert_eq!(found("lily@de"), None, "a voice that is off");
+        assert_eq!(found("nobody"), None);
     }
 }

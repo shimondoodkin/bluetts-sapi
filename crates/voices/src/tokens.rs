@@ -7,23 +7,53 @@ use crate::{Catalog, Gender};
 
 pub const ROOT: &str = r"Software\BlueTTS\Voices";
 
-/// Makes `HKCU\<root>` hold exactly one token key per enabled voice.
+/// Where the tokens with one language each live.
+pub const PER_LANGUAGE_ROOT: &str = r"Software\BlueTTS\LanguageVoices";
+
 /// The class of the voice engine in `bluetts_sapi.dll`, without braces.
 pub const ENGINE_CLSID: &str = "C8711049-BCA1-47EB-BFA0-A5D626E74FED";
 
+/// Token id suffix, the language as SAPI writes it, its name. Hebrew comes
+/// first and keeps the voice's own id and name.
+const LANGUAGES: [(&str, &str, &str); 6] = [
+    ("", "40D", ""),
+    ("@en", "409", " (English)"),
+    ("@de", "407", " (German)"),
+    ("@es", "C0A", " (Spanish)"),
+    ("@it", "410", " (Italian)"),
+    ("@ru", "419", " (Russian)"),
+];
+
+/// Makes `HKCU\<root>` hold exactly one token key per enabled voice.
 pub fn sync(c: &Catalog, root: &str, engine_clsid: &str) -> Result<()> {
+    // he, en-US, de, es, it, ru
+    write(c, root, engine_clsid, &[("", "40D;409;407;40A;410;419", "")])
+}
+
+/// The same with a token for every voice in every language, for programs built
+/// on Chromium: they read only one language from a token.
+pub fn sync_per_language(c: &Catalog, root: &str, engine_clsid: &str) -> Result<()> {
+    write(c, root, engine_clsid, &LANGUAGES)
+}
+
+fn write(c: &Catalog, root: &str, engine_clsid: &str, languages: &[(&str, &str, &str)]) -> Result<()> {
     let tokens = CURRENT_USER.create(root)?;
-    let enabled: Vec<_> = c.voices.iter().filter(|v| v.enabled).collect();
+    let wanted: Vec<_> = c
+        .voices
+        .iter()
+        .filter(|v| v.enabled)
+        .flat_map(|v| languages.iter().map(move |l| (format!("{}{}", v.id, l.0), v, l)))
+        .collect();
     let stale: Vec<String> = tokens
         .keys()?
-        .filter(|name| !enabled.iter().any(|v| v.id.eq_ignore_ascii_case(name)))
+        .filter(|name| !wanted.iter().any(|(id, ..)| id.eq_ignore_ascii_case(name)))
         .collect();
     for name in stale {
         tokens.remove_tree(&name)?;
     }
-    for voice in enabled {
-        let name = format!("BlueTTS {}", voice.name);
-        let key = tokens.create(&voice.id)?;
+    for (id, voice, (_, language, suffix)) in wanted {
+        let name = format!("BlueTTS {}{suffix}", voice.name);
+        let key = tokens.create(&id)?;
         key.set_string("", &name)?;
         key.set_string("CLSID", engine_clsid)?;
         let attributes = key.create("Attributes")?;
@@ -37,10 +67,14 @@ pub fn sync(c: &Catalog, root: &str, engine_clsid: &str) -> Result<()> {
         )?;
         attributes.set_string("Age", "Adult")?;
         attributes.set_string("Vendor", "BlueTTS")?;
-        // he, en-US, de, es, it, ru
-        attributes.set_string("Language", "40D;409;407;40A;410;419")?;
+        attributes.set_string("Language", language)?;
     }
     Ok(())
+}
+
+/// Every language a token can name, in the order they are listed.
+pub fn token_ids(voice_id: &str) -> impl Iterator<Item = String> + '_ {
+    LANGUAGES.iter().map(move |l| format!("{voice_id}{}", l.0))
 }
 
 #[cfg(test)]
@@ -90,6 +124,35 @@ mod tests {
             ("Language", "40D;409;407;40A;410;419"),
         ] {
             assert_eq!(attrs.get_string(name).unwrap(), value, "{name}");
+        }
+    }
+
+    #[test]
+    fn per_language_sync_writes_one_token_for_each_language() {
+        let root = Root(format!(r"Software\BlueTTS\Test{}-each", std::process::id()));
+        CURRENT_USER.create(format!(r"{}\gone@en\Attributes", root.0)).unwrap();
+        let catalog = Catalog { voices: vec![voice("on", true), voice("off", false)] };
+
+        sync_per_language(&catalog, &root.0, "{CLSID}").unwrap();
+
+        let tokens = CURRENT_USER.open(&root.0).unwrap();
+        let mut keys: Vec<String> = tokens.keys().unwrap().collect();
+        keys.sort();
+        assert_eq!(keys, ["on", "on@de", "on@en", "on@es", "on@it", "on@ru"]);
+        // Chromium reads one language from a token, so each has exactly one.
+        for (id, name, language) in [
+            ("on", "BlueTTS V on", "40D"),
+            ("on@en", "BlueTTS V on (English)", "409"),
+            ("on@de", "BlueTTS V on (German)", "407"),
+            ("on@es", "BlueTTS V on (Spanish)", "C0A"),
+            ("on@it", "BlueTTS V on (Italian)", "410"),
+            ("on@ru", "BlueTTS V on (Russian)", "419"),
+        ] {
+            let key = tokens.open(id).unwrap();
+            assert_eq!(key.get_string("").unwrap(), name);
+            let attributes = key.open("Attributes").unwrap();
+            assert_eq!(attributes.get_string("Name").unwrap(), name);
+            assert_eq!(attributes.get_string("Language").unwrap(), language);
         }
     }
 }

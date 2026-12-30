@@ -19,23 +19,27 @@ pub const ENGINE_CLSID_STR: &str = bluetts_voices::tokens::ENGINE_CLSID;
 pub const ENUM_CLSID: GUID = GUID::from_u128(0x2588FBFE_9930_4F34_B73F_FD2EA39FFD50);
 const ENUM_CLSID_STR: &str = "2588FBFE-9930-4F34-B73F-FD2EA39FFD50";
 
+pub const ONECORE_CLSID: GUID = GUID::from_u128(0x7A1D5C3E_4B2F_4E8A_9C61_0D3F8B5A2E47);
+const ONECORE_CLSID_STR: &str = "7A1D5C3E-4B2F-4E8A-9C61-0D3F8B5A2E47";
+
 /// The voice list goes in both of Windows' voice categories: most programs read
-/// `Speech`, but Chrome and Edge read only `Speech_OneCore`. Under HKLM, which
+/// `Speech`, but Chrome and Edge read only `Speech_OneCore`, and take a single
+/// language from each voice, so that list has its own. Under HKLM, which
 /// Windows redirects for the 32-bit DLL, so each view gets its own.
-const ENUM_KEYS: [&str; 2] = [
-    r"SOFTWARE\Microsoft\Speech\Voices\TokenEnums\BlueTTS",
-    r"SOFTWARE\Microsoft\Speech_OneCore\Voices\TokenEnums\BlueTTS",
+const ENUM_KEYS: [(&str, &str); 2] = [
+    (r"SOFTWARE\Microsoft\Speech\Voices\TokenEnums\BlueTTS", ENUM_CLSID_STR),
+    (r"SOFTWARE\Microsoft\Speech_OneCore\Voices\TokenEnums\BlueTTS", ONECORE_CLSID_STR),
 ];
 
 fn list_voices(root: &Key) -> windows::core::Result<()> {
-    for path in ENUM_KEYS {
-        root.create(path)?.set_string("CLSID", &format!("{{{ENUM_CLSID_STR}}}"))?;
+    for (path, list) in ENUM_KEYS {
+        root.create(path)?.set_string("CLSID", &format!("{{{list}}}"))?;
     }
     Ok(())
 }
 
 fn unlist_voices(root: &Key) {
-    for path in ENUM_KEYS {
+    for (path, _) in ENUM_KEYS {
         let _ = root.remove_tree(path);
     }
 }
@@ -61,6 +65,8 @@ impl IClassFactory_Impl for Factory_Impl {
         let made = std::panic::catch_unwind(|| -> windows::core::Result<IUnknown> {
             if self.0 == ENUM_CLSID {
                 crate::enumerator::voices()?.cast()
+            } else if self.0 == ONECORE_CLSID {
+                crate::enumerator::voices_per_language()?.cast()
             } else {
                 let engine: ISpTTSEngine = crate::engine::Engine::new().into();
                 engine.cast()
@@ -88,7 +94,7 @@ pub unsafe extern "system" fn DllGetClassObject(
     }
     unsafe {
         *object = std::ptr::null_mut();
-        if *clsid != ENUM_CLSID && *clsid != ENGINE_CLSID {
+        if ![ENUM_CLSID, ONECORE_CLSID, ENGINE_CLSID].contains(&*clsid) {
             return CLASS_E_CLASSNOTAVAILABLE;
         }
         let factory: IClassFactory = Factory(*clsid).into();
@@ -112,7 +118,7 @@ pub extern "system" fn DllRegisterServer() -> HRESULT {
 #[unsafe(no_mangle)]
 pub extern "system" fn DllUnregisterServer() -> HRESULT {
     unlist_voices(LOCAL_MACHINE);
-    for clsid in [ENGINE_CLSID_STR, ENUM_CLSID_STR] {
+    for clsid in [ENGINE_CLSID_STR, ENUM_CLSID_STR, ONECORE_CLSID_STR] {
         let _ = LOCAL_MACHINE.remove_tree(format!(r"SOFTWARE\Classes\CLSID\{{{clsid}}}"));
     }
     S_OK
@@ -120,7 +126,11 @@ pub extern "system" fn DllUnregisterServer() -> HRESULT {
 
 fn register() -> windows::core::Result<()> {
     let dll = dll_path().ok_or_else(|| windows::core::Error::from(E_FAIL))?;
-    for (clsid, name) in [(ENGINE_CLSID_STR, "BlueTTS voice"), (ENUM_CLSID_STR, "BlueTTS voice list")] {
+    for (clsid, name) in [
+        (ENGINE_CLSID_STR, "BlueTTS voice"),
+        (ENUM_CLSID_STR, "BlueTTS voice list"),
+        (ONECORE_CLSID_STR, "BlueTTS voice list for Chromium"),
+    ] {
         let key = LOCAL_MACHINE.create(format!(r"SOFTWARE\Classes\CLSID\{{{clsid}}}"))?;
         key.set_string("", name)?;
         let server = key.create("InprocServer32")?;
@@ -157,11 +167,11 @@ mod tests {
         let root = CURRENT_USER.create(&path).unwrap();
         list_voices(&root).unwrap();
         // Chrome and Edge read only the OneCore one; most programs only the other.
-        for category in ["Speech", "Speech_OneCore"] {
+        for (category, list) in [("Speech", ENUM_CLSID_STR), ("Speech_OneCore", ONECORE_CLSID_STR)] {
             let key = root
                 .open(format!(r"SOFTWARE\Microsoft\{category}\Voices\TokenEnums\BlueTTS"))
                 .unwrap_or_else(|e| panic!("{category}: {e}"));
-            assert_eq!(key.get_string("CLSID").unwrap(), format!("{{{ENUM_CLSID_STR}}}"));
+            assert_eq!(key.get_string("CLSID").unwrap(), format!("{{{list}}}"));
         }
         unlist_voices(&root);
         for category in ["Speech", "Speech_OneCore"] {

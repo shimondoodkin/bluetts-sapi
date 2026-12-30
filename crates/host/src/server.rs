@@ -137,8 +137,7 @@ fn converse(mut pipe: File, synth: &Mutex<dyn Synth>, service: &Service) -> io::
             Request::Speak(request) => {
                 // Read each time, so changes in the settings apply at once.
                 let catalog = bluetts_voices::load(&service.home);
-                let voice: Option<Voice> =
-                    catalog.voices.into_iter().find(|v| v.enabled && Some(&v.id) == voice_id.as_ref());
+                let voice: Option<Voice> = voice_id.as_deref().and_then(|id| catalog.speaking(id));
                 let Some(voice) = voice else {
                     return write_frame(&mut pipe, &Reply::Error("there is no such voice".into()));
                 };
