@@ -7,7 +7,7 @@ use anyhow::Result;
 use ort::session::{Session, SessionOutputs};
 
 /// The heads that walk through the text in order, as (layer block, head).
-const HEADS: [(usize, usize); 3] = [(3, 4), (9, 3), (9, 6)];
+const HEADS: [(usize, usize); 2] = [(15, 2), (21, 5)];
 /// The attention is (heads, 2, frames, symbols); 1 is the branch that saw the
 /// text, the other is the unguided one.
 const WITH_TEXT: usize = 1;
@@ -47,7 +47,7 @@ fn field(number: u64, payload: &[u8]) -> Vec<u8> {
 pub(crate) fn load(path: &Path, provider: crate::Provider) -> Result<Session> {
     let with_outputs = || -> Result<Session> {
         let mut model = std::fs::read(path)?;
-        let outputs: Vec<u8> = [3, 9]
+        let outputs: Vec<u8> = [15, 21]
             .into_iter()
             .flat_map(|block| field(12, &field(1, output(block).as_bytes())))
             .collect();

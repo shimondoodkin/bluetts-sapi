@@ -12,6 +12,10 @@ pub struct Spoken {
     pub letters: u32,
 }
 
+/// The attention reaches a word a little before it is heard: 64 ms at
+/// 44.1 kHz, measured against a speech recognizer.
+const LATE: usize = 2822;
+
 /// The likeliest symbol for each frame, starting at the first symbol, ending
 /// at the last and never going back. Empty when the frames cannot reach it.
 fn path(weights: &[f32], frames: usize, symbols: usize) -> Vec<usize> {
@@ -73,7 +77,7 @@ pub fn spoken_words(
                 }
             };
             Spoken {
-                start: offset + (frame * samples_per_frame) as usize,
+                start: offset + (frame * samples_per_frame) as usize + LATE,
                 letters: word.len() as u32,
             }
         })
@@ -99,21 +103,31 @@ mod tests {
         let weights = looking_at(&[0, 1, 1, 2, 2, 3, 4, 4, 5, 6], 7);
         let spoken = spoken_words(&weights, 10, 7, &[1..3, 4..6], 100.0, 1000);
         assert_eq!(spoken.iter().map(|s| s.letters).collect::<Vec<_>>(), [2, 2]);
-        assert!((1000..=1100).contains(&spoken[0].start), "{spoken:?}");
-        assert!((1500..=1600).contains(&spoken[1].start), "{spoken:?}");
+        assert!((1000..=1100).contains(&(spoken[0].start - LATE)), "{spoken:?}");
+        assert!((1500..=1600).contains(&(spoken[1].start - LATE)), "{spoken:?}");
     }
 
     #[test]
     fn a_stray_glance_elsewhere_does_not_move_a_word() {
         let weights = looking_at(&[0, 1, 5, 2, 2, 3, 1, 4, 5, 6], 7);
         let spoken = spoken_words(&weights, 10, 7, &[1..3, 4..6], 100.0, 0);
-        assert!(spoken[0].start <= 100, "{spoken:?}");
-        assert!((500..=700).contains(&spoken[1].start), "{spoken:?}");
+        assert!(spoken[0].start - LATE <= 100, "{spoken:?}");
+        assert!((500..=700).contains(&(spoken[1].start - LATE)), "{spoken:?}");
     }
 
     #[test]
     fn too_few_frames_to_follow_the_text_gives_nothing() {
         let weights = looking_at(&[0, 1], 9);
         assert!(spoken_words(&weights, 2, 9, &[1..3], 100.0, 0).is_empty());
+    }
+
+    #[test]
+    fn the_attention_runs_ahead_of_the_voice_so_words_are_reported_later() {
+        // The word is reached half way into frame 4's move: 4.5 frames, and the lag.
+        let weights = looking_at(&[0, 1, 1, 2, 2, 3, 4, 4, 5, 6], 7);
+        let spoken = spoken_words(&weights, 10, 7, &[4..6], 3072.0, 0);
+        let seconds = spoken[0].start as f64 / 44100.0;
+        let unshifted = 5.5 * 3072.0 / 44100.0;
+        assert!((seconds - unshifted - 0.064).abs() < 0.005, "{seconds} against {unshifted}");
     }
 }

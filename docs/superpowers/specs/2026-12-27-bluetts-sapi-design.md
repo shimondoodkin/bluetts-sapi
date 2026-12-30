@@ -144,6 +144,9 @@ choice was dropped 2026-12-29 as not needed).
    the estimate alone was typically 0.3 s off; this is about 0.1 s.)
 4. When the program aborts, the DLL closes the request and the helper stops at the next chunk.
 
+Chrome, Edge and Thorium read one language from a voice, so their list (`Speech_OneCore`) has
+each voice once per language, as "BlueTTS Noa (English)"; Latin text is read in that language.
+
 Language: a language set by the program (SAPI XML) wins; otherwise Hebrew letters mean Hebrew,
 Cyrillic means Russian, and Latin letters use the voice's "Latin text language" (default English).
 
