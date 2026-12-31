@@ -39,7 +39,7 @@ def main() -> None:
     manifest = json.loads((HERE / "models.json").read_text(encoding="utf-8"))
     basic = [f for f in manifest["files"] if f["set"] == "basic"]
     local = Path(os.environ["LOCALAPPDATA"])
-    data, app = local / "BlueTTS", local / "Programs" / "BlueTTS"
+    data, app = local / "BlueTTS-SAPI", local / "Programs" / "BlueTTS-SAPI"
 
     # A half-arrived copy of the largest file.
     largest = max(basic, key=lambda f: f["size"])
@@ -47,13 +47,6 @@ def main() -> None:
     half = largest["size"] // 2
     with urllib.request.urlopen(urllib.request.Request(largest["url"], headers={"Range": f"bytes=0-{half - 1}"})) as got:
         (data / "downloads" / f"{largest['sha256']}.part").write_bytes(got.read())
-
-    # What an install from before the helper was renamed leaves behind.
-    app.mkdir(parents=True, exist_ok=True)
-    (app / "bluetts-host.exe").write_bytes(b"the old helper")
-    run = r"Software\Microsoft\Windows\CurrentVersion\Run"
-    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, run) as key:
-        winreg.SetValueEx(key, "BlueTTS", 0, winreg.REG_SZ, f'"{app / 'bluetts-host.exe'}" --background')
 
     log = out.parent / "setup-test.log"
     done = subprocess.run([
@@ -67,12 +60,6 @@ def main() -> None:
         problems.append(f"setup ended with {done.returncode}")
     if not (app / "bluetts-sapi-host.exe").is_file():
         problems.append("the program is not installed")
-    if (app / "bluetts-host.exe").exists():
-        problems.append("the helper under its old name was left behind")
-    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, run) as key:
-        starts = winreg.QueryValueEx(key, "BlueTTS")[0]
-    if starts != f'"{app / 'bluetts-sapi-host.exe'}" --background':
-        problems.append(f"starting with Windows still says: {starts}")
     if not reader.is_file():
         problems.append("Thorium Reader is not installed")
     if registered() != str(app / "x64" / "bluetts_sapi.dll"):

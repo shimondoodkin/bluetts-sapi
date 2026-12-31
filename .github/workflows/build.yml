@@ -55,7 +55,7 @@ jobs:
 
       - name: Test
         shell: pwsh
-        # The runner is an administrator, so the program ignores the BLUETTS_*
+        # The runner is an administrator, so the program ignores the BLUETTS_SAPI_*
         # overrides here.
         run: cargo test --release --locked --workspace --no-fail-fast
 

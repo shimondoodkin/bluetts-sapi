@@ -25,7 +25,7 @@ use blue_rs::{
     phonemize::{Language, Phonemizer},
 };
 
-/// Loads ONNX Runtime once: `BLUETTS_ORT_DLL`, else `onnxruntime.dll` beside
+/// Loads ONNX Runtime once: `BLUETTS_SAPI_ORT_DLL`, else `onnxruntime.dll` beside
 /// the program. Never the one Windows ships, which is too old.
 pub fn init_ort() -> Result<()> {
     init_ort_for(&modes::Mode::CpuInt8)
@@ -33,16 +33,16 @@ pub fn init_ort() -> Result<()> {
 
 /// [`init_ort`] with the build the mode needs. A process holds one build, so
 /// the first call decides: CUDA and OpenVINO have their own
-/// (`BLUETTS_CUDA_DLL`, `BLUETTS_OPENVINO_DLL`, else under `runtimes` beside
+/// (`BLUETTS_SAPI_CUDA_DLL`, `BLUETTS_SAPI_OPENVINO_DLL`, else under `runtimes` beside
 /// the program).
 pub fn init_ort_for(mode: &modes::Mode) -> Result<()> {
     static RESULT: OnceLock<Result<(), String>> = OnceLock::new();
     RESULT
         .get_or_init(|| {
             let (name, beside) = match mode {
-                modes::Mode::Cuda => ("BLUETTS_CUDA_DLL", r"runtimes\cuda\onnxruntime.dll"),
-                modes::Mode::OpenVino => ("BLUETTS_OPENVINO_DLL", r"runtimes\openvino\onnxruntime.dll"),
-                _ => ("BLUETTS_ORT_DLL", "onnxruntime.dll"),
+                modes::Mode::Cuda => ("BLUETTS_SAPI_CUDA_DLL", r"runtimes\cuda\onnxruntime.dll"),
+                modes::Mode::OpenVino => ("BLUETTS_SAPI_OPENVINO_DLL", r"runtimes\openvino\onnxruntime.dll"),
+                _ => ("BLUETTS_SAPI_ORT_DLL", "onnxruntime.dll"),
             };
             let path = match bluetts_protocol::trusted_override(name) {
                 Some(p) => PathBuf::from(p),

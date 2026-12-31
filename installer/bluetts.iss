@@ -61,10 +61,10 @@ WizardStyle=modern
 SetupMutex=BlueTTSSetup-{#KIND}
 SetupIconFile={#ICON}
 #if IsProgram
-DefaultDirName={localappdata}\Programs\BlueTTS
+DefaultDirName={localappdata}\Programs\BlueTTS-SAPI
 UninstallDisplayIcon={app}\bluetts-sapi-host.exe
 #elif IsModels
-DefaultDirName={localappdata}\BlueTTS\models
+DefaultDirName={localappdata}\BlueTTS-SAPI\models
 DisableDirPage=yes
 ; Model weights hardly compress.
 Compression=none
@@ -91,12 +91,6 @@ Name: "thorium"; Description: "Thorium Reader {#THORIUM_VERSION}, a free e-book 
 #if IsProgram
 [Files]
 Source: "{#BIN}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
-
-[InstallDelete]
-; The shortcut's name before the program was called BlueTTS SAPI.
-Type: files; Name: "{userprograms}\BlueTTS settings.lnk"
-; The helper's name before it was bluetts-sapi-host.
-Type: files; Name: "{app}\bluetts-host.exe"
 
 [Icons]
 Name: "{userprograms}\BlueTTS SAPI settings"; Filename: "{app}\bluetts-sapi-host.exe"; Parameters: "--settings"
@@ -139,7 +133,7 @@ end;
 procedure StopHelper;
 var Code: Integer;
 begin
-  Exec(ExpandConstant('{sys}\taskkill.exe'), '/f /im bluetts-sapi-host.exe /im bluetts-host.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/f /im bluetts-sapi-host.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
 end;
 
 // A link, such as the developer's to his own models: what it points to stays.
@@ -155,7 +149,7 @@ end;
 procedure RemoveDownloads;
 var Data: String;
 begin
-  Data := ExpandConstant('{localappdata}\BlueTTS\');
+  Data := ExpandConstant('{localappdata}\BlueTTS-SAPI\');
   DelTree(Data + 'downloads', True, True, True);
   if not DirExists(Data + 'models') or IsLink(Data + 'models') then Exit;
   if SuppressibleMsgBox('Delete the downloaded speech models too? Your own voices stay.',
@@ -174,26 +168,15 @@ begin
   end;
 end;
 
-// A running helper would hold its file, and one under the old name would not
-// be noticed as in use.
+// A running helper would hold its file.
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   StopHelper;
   Result := '';
 end;
 
-// Starting with Windows, if the user chose it, must name the helper of today.
-procedure KeepStarting;
-var Old: String;
-begin
-  if RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'BlueTTS', Old) then
-    RegWriteStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'BlueTTS',
-      '"' + ExpandConstant('{app}\bluetts-sapi-host.exe') + '" --background');
-end;
-
 procedure Registered;
 begin
-  KeepStarting;
   if not RegisterVoices(False) then
     SuppressibleMsgBox('BlueTTS SAPI is installed, but the voices do not appear in other programs yet: ' +
       'Windows needs an administrator for that. Run this installer again with one to add them.',
@@ -284,7 +267,7 @@ procedure AddModel(Path, Url, Sha: String; Size: Integer; Part: String);
 var Target: String;
 begin
   if not Wanted(Part) then Exit;
-  Target := ExpandConstant('{localappdata}\BlueTTS\models\') + Path;
+  Target := ExpandConstant('{localappdata}\BlueTTS-SAPI\models\') + Path;
   StringChangeEx(Target, '/', '\', True);
   if Matches(Target, Sha) then Exit;
   AddFile(Target, Url, Sha, Size);
@@ -294,7 +277,7 @@ end;
 
 function Downloads: String;
 begin
-  Result := ExpandConstant('{localappdata}\BlueTTS\downloads\');
+  Result := ExpandConstant('{localappdata}\BlueTTS-SAPI\downloads\');
 end;
 
 // Fetches the queue with curl. What has arrived is kept for the next try.
@@ -438,7 +421,7 @@ end;
 function InstalledApp(Param: String): String;
 begin
   if not RegQueryStringValue(HKCU, 'Software\BlueTTS', 'InstallDir', Result) then
-    Result := ExpandConstant('{localappdata}\Programs\BlueTTS');
+    Result := ExpandConstant('{localappdata}\Programs\BlueTTS-SAPI');
 end;
 
 function InitializeSetup: Boolean;

@@ -51,9 +51,9 @@ pub struct Client {
     pipe: Option<File>,
 }
 
-/// `BLUETTS_HOST`, else `bluetts-sapi-host.exe` beside this DLL or one folder up.
+/// `BLUETTS_SAPI_HOST`, else `bluetts-sapi-host.exe` beside this DLL or one folder up.
 fn helper_path() -> Option<PathBuf> {
-    if let Some(path) = bluetts_protocol::trusted_override("BLUETTS_HOST") {
+    if let Some(path) = bluetts_protocol::trusted_override("BLUETTS_SAPI_HOST") {
         return Some(path.into());
     }
     let dll = PathBuf::from(crate::com::dll_path()?);

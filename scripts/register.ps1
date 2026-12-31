@@ -1,5 +1,5 @@
 # Copies the builds to dev\bin, registers the DLL for 64-bit and 32-bit
-# programs and links the developer models into %LOCALAPPDATA%\BlueTTS.
+# programs and links the developer models into %LOCALAPPDATA%\BlueTTS-SAPI.
 # Needs an administrator: run from an ordinary window, it asks Windows for one.
 # -Unregister removes the registration and the link.
 param([switch]$Unregister)
@@ -15,7 +15,7 @@ if (-not $me.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
 }
 $repo = Split-Path $PSScriptRoot
 
-$data = Join-Path $env:LOCALAPPDATA 'BlueTTS'
+$data = Join-Path $env:LOCALAPPDATA 'BlueTTS-SAPI'
 $link = Join-Path $data 'models'
 if (-not $Unregister) {
     & (Join-Path $PSScriptRoot 'stage.ps1')

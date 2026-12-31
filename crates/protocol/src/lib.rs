@@ -120,10 +120,10 @@ pub fn read_frame<T: Frame>(r: &mut impl Read) -> io::Result<T> {
     T::decode(kind[0], payload)
 }
 
-/// `BLUETTS_PIPE`, else a pipe named after the signed-in user.
+/// `BLUETTS_SAPI_PIPE`, else a pipe named after the signed-in user.
 #[cfg(windows)]
 pub fn pipe_name() -> String {
-    std::env::var("BLUETTS_PIPE")
+    std::env::var("BLUETTS_SAPI_PIPE")
         .unwrap_or_else(|_| format!(r"\\.\pipe\bluetts-{}", user_sid().unwrap_or_else(|_| "user".into())))
 }
 
@@ -270,7 +270,7 @@ mod tests {
 
     #[test]
     fn pipe_name_is_per_user() {
-        if std::env::var_os("BLUETTS_PIPE").is_none() {
+        if std::env::var_os("BLUETTS_SAPI_PIPE").is_none() {
             assert!(pipe_name().starts_with(r"\\.\pipe\bluetts-S-1-"), "{}", pipe_name());
         }
     }

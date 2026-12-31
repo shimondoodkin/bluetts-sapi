@@ -37,8 +37,8 @@ if ($Action -eq 'List') {
 }
 
 if ($Local) {
-    $env:BLUETTS_HOME = Join-Path $repo 'dev'
-    $env:BLUETTS_PIPE = '\\.\pipe\bluetts-sapitest'
+    $env:BLUETTS_SAPI_HOME = Join-Path $repo 'dev'
+    $env:BLUETTS_SAPI_PIPE = '\\.\pipe\bluetts-sapitest'
 }
 
 function Get-TokenId($voice) { "HKEY_CURRENT_USER\$tokenRoot\$voice" }

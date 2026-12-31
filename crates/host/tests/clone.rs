@@ -1,5 +1,5 @@
 //! A voice made from a recording speaks. Needs `scripts/dev-models.ps1` and
-//! BLUETTS_ORT_DLL.
+//! BLUETTS_SAPI_ORT_DLL.
 
 use std::{fs, path::PathBuf};
 
@@ -38,7 +38,7 @@ fn wav(samples: &[f32]) -> Vec<u8> {
 #[test]
 #[ignore = "needs the developer models"]
 fn a_voice_made_from_a_recording_speaks() {
-    let models = match std::env::var_os("BLUETTS_MODELS") {
+    let models = match std::env::var_os("BLUETTS_SAPI_MODELS") {
         Some(dir) => PathBuf::from(dir),
         None => PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../dev/models"),
     };
@@ -46,7 +46,7 @@ fn a_voice_made_from_a_recording_speaks() {
     let _ = fs::remove_dir_all(&home);
     fs::create_dir_all(&home).unwrap();
     // The only test in this file, so nothing else reads the variable meanwhile.
-    unsafe { std::env::set_var("BLUETTS_HOME", &home) };
+    unsafe { std::env::set_var("BLUETTS_SAPI_HOME", &home) };
     let root = format!(r"Software\BlueTTS\Test{}-clone", std::process::id());
     let panel = Panel::new(home.clone(), root.clone());
     let mut synth = BlueSynth::load(&models).unwrap();

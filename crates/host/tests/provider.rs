@@ -1,5 +1,5 @@
 //! Speaks with the real models in one mode, and says how long it took.
-//! `BLUETTS_HOME=dev BLUETTS_TEST_MODE=directml:0 cargo test --release -p bluetts-host
+//! `BLUETTS_SAPI_HOME=dev BLUETTS_SAPI_TEST_MODE=directml:0 cargo test --release -p bluetts-host
 //!  --test provider -- --ignored --nocapture`
 
 mod common;
@@ -13,7 +13,7 @@ use bluetts_host::speak::{BlueSynth, Synth};
 #[test]
 #[ignore = "needs the models, and for some modes a graphics card"]
 fn the_mode_speaks_and_reports_its_time() {
-    let mode = std::env::var("BLUETTS_TEST_MODE").unwrap_or_else(|_| "cpu-int8".into());
+    let mode = std::env::var("BLUETTS_SAPI_TEST_MODE").unwrap_or_else(|_| "cpu-int8".into());
     let mode = Mode::parse(&mode).expect("a mode id");
     let models = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(r"..\..\dev\models");
     let started = Instant::now();

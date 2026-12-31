@@ -1,10 +1,10 @@
 //! Proves blue-rs speaks all six languages with the developer models.
-//! Needs `scripts/dev-models.ps1` and BLUETTS_ORT_DLL.
+//! Needs `scripts/dev-models.ps1` and BLUETTS_SAPI_ORT_DLL.
 
 use std::{fs, path::PathBuf};
 
 fn models() -> PathBuf {
-    std::env::var_os("BLUETTS_TEST_MODELS").map(PathBuf::from).unwrap_or_else(|| {
+    std::env::var_os("BLUETTS_SAPI_TEST_MODELS").map(PathBuf::from).unwrap_or_else(|| {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../dev/models")
     })
 }

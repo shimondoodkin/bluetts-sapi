@@ -97,10 +97,10 @@ Make the voices appear in programs (administrator):
 pwsh -File scripts\register.ps1
 ```
 
-Rust tests: `cargo test --release` (set `BLUETTS_ORT_DLL` to an
+Rust tests: `cargo test --release` (set `BLUETTS_SAPI_ORT_DLL` to an
 `onnxruntime.dll`); `-- --include-ignored` adds the ones that need the models.
 
-Logs: `%LOCALAPPDATA%\BlueTTS\log.txt`.
+Logs: `%LOCALAPPDATA%\BlueTTS-SAPI\log.txt`.
 
 ## Measured
 

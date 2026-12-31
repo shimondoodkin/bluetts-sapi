@@ -66,11 +66,11 @@ impl Catalog {
     }
 }
 
-/// `BLUETTS_HOME`, else `%LOCALAPPDATA%\BlueTTS`.
+/// `BLUETTS_SAPI_HOME`, else `%LOCALAPPDATA%\BlueTTS-SAPI`.
 pub fn home() -> PathBuf {
-    match std::env::var_os("BLUETTS_HOME") {
+    match std::env::var_os("BLUETTS_SAPI_HOME") {
         Some(dir) => PathBuf::from(dir),
-        None => PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("BlueTTS"),
+        None => PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("BlueTTS-SAPI"),
     }
 }
 
