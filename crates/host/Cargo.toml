@@ -3,6 +3,10 @@ name = "bluetts-host"
 edition.workspace = true
 version.workspace = true
 
+[[bin]]
+name = "bluetts-sapi-host"
+path = "src/main.rs"
+
 [dependencies]
 anyhow = "1"
 bluetts-protocol = { path = "../protocol" }

@@ -62,7 +62,7 @@ SetupMutex=BlueTTSSetup-{#KIND}
 SetupIconFile={#ICON}
 #if IsProgram
 DefaultDirName={localappdata}\Programs\BlueTTS
-UninstallDisplayIcon={app}\bluetts-host.exe
+UninstallDisplayIcon={app}\bluetts-sapi-host.exe
 #elif IsModels
 DefaultDirName={localappdata}\BlueTTS\models
 DisableDirPage=yes
@@ -95,15 +95,17 @@ Source: "{#BIN}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 [InstallDelete]
 ; The shortcut's name before the program was called BlueTTS SAPI.
 Type: files; Name: "{userprograms}\BlueTTS settings.lnk"
+; The helper's name before it was bluetts-sapi-host.
+Type: files; Name: "{app}\bluetts-host.exe"
 
 [Icons]
-Name: "{userprograms}\BlueTTS SAPI settings"; Filename: "{app}\bluetts-host.exe"; Parameters: "--settings"
+Name: "{userprograms}\BlueTTS SAPI settings"; Filename: "{app}\bluetts-sapi-host.exe"; Parameters: "--settings"
 
 [Registry]
 Root: HKCU; Subkey: "Software\BlueTTS"; ValueType: string; ValueName: "InstallDir"; ValueData: "{app}"; Flags: uninsdeletevalue
 
 [Run]
-Filename: "{app}\bluetts-host.exe"; Parameters: "--settings"; Description: "Open the BlueTTS SAPI settings"; Flags: postinstall nowait skipifsilent unchecked
+Filename: "{app}\bluetts-sapi-host.exe"; Parameters: "--settings"; Description: "Open the BlueTTS SAPI settings"; Flags: postinstall nowait skipifsilent unchecked
 #endif
 
 #if IsModels || IsRuntime
@@ -137,7 +139,7 @@ end;
 procedure StopHelper;
 var Code: Integer;
 begin
-  Exec(ExpandConstant('{sys}\taskkill.exe'), '/f /im bluetts-host.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/f /im bluetts-sapi-host.exe /im bluetts-host.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
 end;
 
 // A link, such as the developer's to his own models: what it points to stays.
@@ -172,8 +174,26 @@ begin
   end;
 end;
 
+// A running helper would hold its file, and one under the old name would not
+// be noticed as in use.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  StopHelper;
+  Result := '';
+end;
+
+// Starting with Windows, if the user chose it, must name the helper of today.
+procedure KeepStarting;
+var Old: String;
+begin
+  if RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'BlueTTS', Old) then
+    RegWriteStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'BlueTTS',
+      '"' + ExpandConstant('{app}\bluetts-sapi-host.exe') + '" --background');
+end;
+
 procedure Registered;
 begin
+  KeepStarting;
   if not RegisterVoices(False) then
     SuppressibleMsgBox('BlueTTS SAPI is installed, but the voices do not appear in other programs yet: ' +
       'Windows needs an administrator for that. Run this installer again with one to add them.',
@@ -423,7 +443,7 @@ end;
 
 function InitializeSetup: Boolean;
 begin
-  Result := FileExists(AddBackslash(InstalledApp('')) + 'bluetts-host.exe');
+  Result := FileExists(AddBackslash(InstalledApp('')) + 'bluetts-sapi-host.exe');
   if not Result then
     SuppressibleMsgBox('Install BlueTTS SAPI first, then this.', mbCriticalError, MB_OK, IDOK);
 end;

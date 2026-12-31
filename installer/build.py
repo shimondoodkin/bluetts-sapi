@@ -87,7 +87,7 @@ def program(folder: Path) -> None:
 
 def builds(folder: Path) -> None:
     for built, target in (
-        ("release/bluetts-host.exe", "bluetts-host.exe"),
+        ("release/bluetts-sapi-host.exe", "bluetts-sapi-host.exe"),
         ("x86_64-pc-windows-msvc/release/bluetts_sapi.dll", "x64/bluetts_sapi.dll"),
         ("i686-pc-windows-msvc/release/bluetts_sapi.dll", "x86/bluetts_sapi.dll"),
     ):

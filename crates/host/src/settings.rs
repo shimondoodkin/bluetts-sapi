@@ -137,10 +137,10 @@ mod tests {
     fn sign_in_entry_is_written_and_removed() {
         let root = format!(r"Software\BlueTTS\TestRun{}", std::process::id());
         let key = CURRENT_USER.create(&root).unwrap();
-        let exe = PathBuf::from(r"C:\x\bluetts-host.exe");
+        let exe = PathBuf::from(r"C:\x\bluetts-sapi-host.exe");
         set_start_at_sign_in(&key, &exe, true).unwrap();
         let run = CURRENT_USER.open(format!(r"{root}\{RUN}")).unwrap();
-        assert_eq!(run.get_string("BlueTTS").unwrap(), r#""C:\x\bluetts-host.exe" --background"#);
+        assert_eq!(run.get_string("BlueTTS").unwrap(), r#""C:\x\bluetts-sapi-host.exe" --background"#);
         set_start_at_sign_in(&key, &exe, false).unwrap();
         set_start_at_sign_in(&key, &exe, false).unwrap();
         assert!(run.get_string("BlueTTS").is_err());

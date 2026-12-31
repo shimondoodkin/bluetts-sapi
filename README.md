@@ -19,7 +19,7 @@ install.
 | Folder | What it is |
 |---|---|
 | `crates/sapi-dll` | what programs load: the voice list and the SAPI engine |
-| `crates/host` | `bluetts-host.exe`, which loads the models once and speaks for every program |
+| `crates/host` | `bluetts-sapi-host.exe`, which loads the models once and speaks for every program |
 | `crates/protocol`, `crates/voices` | the pipe between them, and the voice catalog |
 
 The helper starts when a program selects a voice and leaves 2 minutes after the
@@ -30,7 +30,7 @@ last program disconnects, or after 10 minutes of silence (both can be changed).
 Click the BlueTTS icon by the clock, or run the helper with `--settings`:
 
 ```powershell
-.\dev\bin\bluetts-host.exe --settings
+.\dev\bin\bluetts-sapi-host.exe --settings
 ```
 
 **Voices** switches the 15 built-in voices on or off and sets each one's name,

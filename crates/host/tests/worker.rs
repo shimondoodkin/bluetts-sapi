@@ -112,7 +112,7 @@ fn a_worker_that_says_nothing_is_given_up_on() {
 #[test]
 #[ignore = "needs the models"]
 fn a_real_worker_speaks() {
-    let helper = PathBuf::from(env!("CARGO_BIN_EXE_bluetts-host"));
+    let helper = PathBuf::from(env!("CARGO_BIN_EXE_bluetts-sapi-host"));
     let mut synth = WorkerSynth::spawn(&helper, &Mode::CpuFull).unwrap();
     let mut samples = 0;
     for _ in 0..2 {

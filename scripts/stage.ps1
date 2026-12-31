@@ -23,10 +23,10 @@ Copy-Built (Join-Path $repo 'target\x86_64-pc-windows-msvc\release\bluetts_sapi.
 Copy-Built (Join-Path $repo 'target\i686-pc-windows-msvc\release\bluetts_sapi.dll') "$bin\x86\bluetts_sapi.dll"
 if (-not $SkipHost) {
     # Only the helper this folder started; it would hold the files open.
-    Get-Process bluetts-host -ErrorAction SilentlyContinue |
-        Where-Object { $_.Path -eq (Join-Path $bin 'bluetts-host.exe') } | Stop-Process -Force
+    Get-Process bluetts-sapi-host -ErrorAction SilentlyContinue |
+        Where-Object { $_.Path -eq (Join-Path $bin 'bluetts-sapi-host.exe') } | Stop-Process -Force
     Start-Sleep -Milliseconds 300
-    Copy-Built (Join-Path $repo 'target\release\bluetts-host.exe') "$bin\bluetts-host.exe"
+    Copy-Built (Join-Path $repo 'target\release\bluetts-sapi-host.exe') "$bin\bluetts-sapi-host.exe"
     foreach ($dll in 'onnxruntime.dll', 'onnxruntime_providers_shared.dll', 'DirectML.dll') {
         Copy-Built (Join-Path $ort $dll) "$bin\$dll"
     }
