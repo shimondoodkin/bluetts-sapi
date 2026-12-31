@@ -172,7 +172,7 @@ end;
 #if KIND == "setup"
 const
   Basic = 1; Voice = 2; Full = 3; OpenVino = 4; Cuda = 5;
-  Release = 'https://github.com/shimondoodkin/light-blue-tts-sapi/releases/download/{#TAG}/';
+  Release = 'https://github.com/shimondoodkin/bluetts-sapi/releases/download/{#TAG}/';
 
 var
   // Used only where Windows has no curl.

@@ -1,7 +1,7 @@
 # Installing on a computer without internet
 
 1. On a computer with internet, download from the
-   [latest release](https://github.com/shimondoodkin/light-blue-tts-sapi/releases/latest):
+   [latest release](https://github.com/shimondoodkin/bluetts-sapi/releases/latest):
 
    | File | Needed |
    |---|---|

@@ -9,7 +9,7 @@ choose **More info**, then **Run anyway**.
 **With internet:** run `BlueTTS-Setup.exe` and tick what you want. It shows what
 your computer can use and downloads it.
 
-**Without internet:** see [the offline guide](https://github.com/shimondoodkin/light-blue-tts-sapi/blob/bluetts/docs/offline-install.md).
+**Without internet:** see [the offline guide](https://github.com/shimondoodkin/bluetts-sapi/blob/bluetts/docs/offline-install.md).
 
 | File | What it is |
 |---|---|
@@ -24,4 +24,4 @@ your computer can use and downloads it.
 Making the voices appear in programs needs an administrator once.
 
 The models and voices come from their authors and keep their own licences; see
-[the README](https://github.com/shimondoodkin/light-blue-tts-sapi/blob/bluetts/README.md#the-models).
+[the README](https://github.com/shimondoodkin/bluetts-sapi/blob/bluetts/README.md#the-models).
