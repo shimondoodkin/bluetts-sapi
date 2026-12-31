@@ -1,5 +1,5 @@
 {
-  "productName": "BlueTTS",
+  "productName": "BlueTTS SAPI",
   "version": "0.1.0",
   "identifier": "io.github.bluetts.host",
   "build": { "frontendDist": "ui" },

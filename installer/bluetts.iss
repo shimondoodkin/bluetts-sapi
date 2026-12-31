@@ -7,31 +7,38 @@
 ; programs needs an administrator, asked for once.
 
 #if KIND == "setup"
-  #define Title "BlueTTS Setup"
+  #define Title "BlueTTS SAPI Setup"
   #define Output "BlueTTS-SAPI-Setup"
 #elif KIND == "app"
-  #define Title "BlueTTS"
+  #define Title "BlueTTS SAPI"
   #define Output "BlueTTS-SAPI-App-Offline"
 #elif KIND == "basic"
-  #define Title "BlueTTS voices and speech models"
+  #define Title "BlueTTS SAPI voices and speech models"
   #define Output "BlueTTS-SAPI-Models"
 #elif KIND == "full"
-  #define Title "BlueTTS full-size model"
+  #define Title "BlueTTS SAPI full-size model"
   #define Output "BlueTTS-SAPI-Models-FullSize"
 #elif KIND == "voice"
-  #define Title "BlueTTS voice-making model"
+  #define Title "BlueTTS SAPI voice-making model"
   #define Output "BlueTTS-SAPI-Models-VoiceMaking"
 #elif KIND == "cuda"
-  #define Title "BlueTTS NVIDIA CUDA runtime"
+  #define Title "BlueTTS SAPI NVIDIA CUDA runtime"
   #define Output "BlueTTS-SAPI-Runtime-CUDA"
 #else
-  #define Title "BlueTTS Intel OpenVINO runtime"
+  #define Title "BlueTTS SAPI Intel OpenVINO runtime"
   #define Output "BlueTTS-SAPI-Runtime-OpenVINO"
 #endif
 
 #define IsProgram (KIND == "setup" || KIND == "app")
 #define IsModels (KIND == "basic" || KIND == "full" || KIND == "voice")
 #define IsRuntime (KIND == "cuda" || KIND == "openvino")
+
+; Offered for trying the voices out. It is EDRLab's program, fetched from their
+; own release and checked against that release's fingerprint.
+#define THORIUM_VERSION "3.5.1"
+#define THORIUM_URL "https://github.com/edrlab/thorium-reader/releases/download/v3.5.1/Thorium-3.5.1-x64.exe"
+#define THORIUM_SHA "ad33003c0648b8f8f91cb9368b457701f23b1ed9443b01c94934f756f7ed98fd"
+#define THORIUM_SIZE 123492600
 
 [Setup]
 #if IsProgram
@@ -41,7 +48,7 @@ AppId=BlueTTS-{#KIND}
 #endif
 AppName={#Title}
 AppVersion={#VERSION}
-AppPublisher=BlueTTS for Windows
+AppPublisher=BlueTTS SAPI
 OutputBaseFilename={#Output}
 OutputDir={#OUT}
 PrivilegesRequired=lowest
@@ -72,26 +79,31 @@ Name: "custom"; Description: "Choose what to install"; Flags: iscustom
 
 [Components]
 ; The order here is the order of the list's rows, used by the code below.
-Name: "app"; Description: "BlueTTS voice engine"; Types: custom; Flags: fixed
+Name: "app"; Description: "BlueTTS SAPI voice engine"; Types: custom; Flags: fixed
 Name: "basic"; Description: "Voices and speech models ({#BASIC_MB} MB download)"; Types: custom
 Name: "voice"; Description: "Adding your own voice ({#VOICE_MB} MB download)"; Types: custom
 Name: "full"; Description: "Full-size model, for graphics cards ({#FULL_MB} MB download)"
 Name: "openvino"; Description: "Faster on Intel graphics: OpenVINO (includes the full-size model)"
 Name: "cuda"; Description: "Fastest on NVIDIA: CUDA (includes the full-size model; needs CUDA 12 and cuDNN 9)"
+Name: "thorium"; Description: "Thorium Reader {#THORIUM_VERSION}, a free e-book reader that reads aloud, by EDRLab (118 MB download)"
 #endif
 
 #if IsProgram
 [Files]
 Source: "{#BIN}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 
+[InstallDelete]
+; The shortcut's name before the program was called BlueTTS SAPI.
+Type: files; Name: "{userprograms}\BlueTTS settings.lnk"
+
 [Icons]
-Name: "{userprograms}\BlueTTS settings"; Filename: "{app}\bluetts-host.exe"; Parameters: "--settings"
+Name: "{userprograms}\BlueTTS SAPI settings"; Filename: "{app}\bluetts-host.exe"; Parameters: "--settings"
 
 [Registry]
 Root: HKCU; Subkey: "Software\BlueTTS"; ValueType: string; ValueName: "InstallDir"; ValueData: "{app}"; Flags: uninsdeletevalue
 
 [Run]
-Filename: "{app}\bluetts-host.exe"; Parameters: "--settings"; Description: "Open the BlueTTS settings"; Flags: postinstall nowait skipifsilent unchecked
+Filename: "{app}\bluetts-host.exe"; Parameters: "--settings"; Description: "Open the BlueTTS SAPI settings"; Flags: postinstall nowait skipifsilent unchecked
 #endif
 
 #if IsModels || IsRuntime
@@ -163,7 +175,7 @@ end;
 procedure Registered;
 begin
   if not RegisterVoices(False) then
-    SuppressibleMsgBox('BlueTTS is installed, but the voices do not appear in other programs yet: ' +
+    SuppressibleMsgBox('BlueTTS SAPI is installed, but the voices do not appear in other programs yet: ' +
       'Windows needs an administrator for that. Run this installer again with one to add them.',
       mbInformation, MB_OK, IDOK);
 end;
@@ -171,7 +183,7 @@ end;
 
 #if KIND == "setup"
 const
-  Basic = 1; Voice = 2; Full = 3; OpenVino = 4; Cuda = 5;
+  Basic = 1; Voice = 2; Full = 3; OpenVino = 4; Cuda = 5; Thorium = 6;
   Release = 'https://github.com/shimondoodkin/bluetts-sapi/releases/download/{#TAG}/';
 
 var
@@ -203,9 +215,16 @@ end;
 var
   Offered: Boolean;
 
+function HasThorium: Boolean;
+begin
+  Result := FileExists(ExpandConstant('{localappdata}\Programs\Thorium\Thorium.exe')) or
+    FileExists(ExpandConstant('{commonpf}\Thorium\Thorium.exe'));
+end;
+
 procedure CurPageChanged(Page: Integer);
 begin
   if Page <> wpSelectComponents then Exit;
+  if HasThorium then Unavailable(Thorium, 'already installed');
   if not HasCard('NVIDIA') then Unavailable(Cuda, 'no NVIDIA card');
   if not HasCard('Intel') then Unavailable(OpenVino, 'no Intel graphics')
   else if not Offered then WizardForm.ComponentsList.Checked[OpenVino] := True;
@@ -327,6 +346,8 @@ begin
     AddFile(ExpandConstant('{tmp}\openvino.exe'), Release + 'BlueTTS-SAPI-Runtime-OpenVINO.exe', '{#OPENVINO_SHA}', {#OPENVINO_SIZE});
   if Wanted('cuda') then
     AddFile(ExpandConstant('{tmp}\cuda.exe'), Release + 'BlueTTS-SAPI-Runtime-CUDA.exe', '{#CUDA_SHA}', {#CUDA_SIZE});
+  if WizardIsComponentSelected('thorium') then
+    AddFile(ExpandConstant('{tmp}\thorium.exe'), '{#THORIUM_URL}', '{#THORIUM_SHA}', {#THORIUM_SIZE});
   if HaveCurl then Result := FetchAll
   else Result := DownloadAll;
 end;
@@ -358,6 +379,18 @@ begin
     SuppressibleMsgBox('The ' + Name + ' runtime did not install.', mbError, MB_OK, IDOK);
 end;
 
+// Its own installer, quietly and for this user, as BlueTTS SAPI is.
+procedure InstallThorium;
+var Code: Integer;
+begin
+  if not WizardIsComponentSelected('thorium') then Exit;
+  WizardForm.StatusLabel.Caption := 'Installing Thorium Reader...';
+  if not (ShellExec('', ExpandConstant('{tmp}\thorium.exe'), '/S /currentuser', '', SW_SHOW,
+      ewWaitUntilTerminated, Code) and (Code = 0)) then
+    SuppressibleMsgBox('Thorium Reader did not install. You can get it from thorium.edrlab.org.',
+      mbError, MB_OK, IDOK);
+end;
+
 procedure CurStepChanged(Step: TSetupStep);
 begin
   if Step <> ssPostInstall then Exit;
@@ -365,6 +398,7 @@ begin
   Runtime('openvino');
   Runtime('cuda');
   Registered;
+  InstallThorium;
 end;
 
 procedure DeinitializeSetup;
@@ -391,6 +425,6 @@ function InitializeSetup: Boolean;
 begin
   Result := FileExists(AddBackslash(InstalledApp('')) + 'bluetts-host.exe');
   if not Result then
-    SuppressibleMsgBox('Install BlueTTS first, then this.', mbCriticalError, MB_OK, IDOK);
+    SuppressibleMsgBox('Install BlueTTS SAPI first, then this.', mbCriticalError, MB_OK, IDOK);
 end;
 #endif

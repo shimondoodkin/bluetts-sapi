@@ -1,4 +1,4 @@
-## BlueTTS for Windows (SAPI 5)
+## BlueTTS SAPI for Windows
 
 For the earlier Hebrew-only engine, take v1.2.0.
 
@@ -8,6 +8,9 @@ choose **More info**, then **Run anyway**.
 
 **With internet:** run `BlueTTS-SAPI-Setup.exe` and tick what you want. It shows what
 your computer can use and downloads it.
+
+**To try it:** tick **Thorium Reader** in the setup. It is a free e-book reader by
+[EDRLab](https://thorium.edrlab.org/) that reads aloud and highlights each word.
 
 **Without internet:** see [the offline guide](https://github.com/shimondoodkin/bluetts-sapi/blob/bluetts/docs/offline-install.md).
 

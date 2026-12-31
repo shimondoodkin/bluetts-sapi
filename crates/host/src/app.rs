@@ -55,11 +55,16 @@ fn open(app: AppHandle, service: Service) {
             return;
         }
         let built = WebviewWindowBuilder::new(&app, WINDOW, WebviewUrl::App("index.html".into()))
-            .title("BlueTTS")
+            .title("BlueTTS SAPI")
             .inner_size(760.0, 680.0)
+            .center()
+            .visible(false)
             .build();
         match built {
             Ok(window) => {
+                near_top(&window);
+                let _ = window.show();
+                let _ = window.set_focus();
                 // The helper stays while the window is open.
                 service.lifetime.lock().unwrap_or_else(std::sync::PoisonError::into_inner).busy();
                 window.on_window_event(move |event| {
@@ -80,13 +85,23 @@ fn open(app: AppHandle, service: Service) {
     });
 }
 
+/// Keeps the window's place across the screen and moves it up: centred, it
+/// opens too low.
+fn near_top(window: &tauri::WebviewWindow) {
+    const BELOW_THE_EDGE: i32 = 20;
+    if let (Ok(Some(monitor)), Ok(at)) = (window.current_monitor(), window.outer_position()) {
+        let top = monitor.position().y + BELOW_THE_EDGE;
+        let _ = window.set_position(tauri::PhysicalPosition::new(at.x, top));
+    }
+}
+
 fn tray(app: &AppHandle, service: &Service) -> tauri::Result<()> {
     let settings = MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&settings, &quit])?;
     let (on_menu, on_click) = (service.clone(), service.clone());
     let mut tray = TrayIconBuilder::new()
-        .tooltip("BlueTTS")
+        .tooltip("BlueTTS SAPI")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(move |app, event| match event.id.as_ref() {

@@ -1,5 +1,6 @@
 """Runs the built setup for real, on a throwaway build machine only: it installs
-BlueTTS, downloads the models from their authors, checks them, and uninstalls.
+BlueTTS SAPI, downloads the models from their authors and Thorium Reader from
+its own, checks them, and uninstalls.
 
     python installer/test_setup.py target/installer/out
 
@@ -50,14 +51,17 @@ def main() -> None:
     log = out.parent / "setup-test.log"
     done = subprocess.run([
         str(out / "BlueTTS-SAPI-Setup.exe"), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
-        "/COMPONENTS=app,basic", f"/LOG={log}",
+        "/COMPONENTS=app,basic,thorium", f"/LOG={log}",
     ], timeout=1500)
+    reader = local / "Programs" / "Thorium" / "Thorium.exe"
 
     problems = []
     if done.returncode:
         problems.append(f"setup ended with {done.returncode}")
     if not (app / "bluetts-host.exe").is_file():
         problems.append("the program is not installed")
+    if not reader.is_file():
+        problems.append("Thorium Reader is not installed")
     if registered() != str(app / "x64" / "bluetts_sapi.dll"):
         problems.append(f"the voices are not registered: {registered()}")
     for entry in basic:
@@ -78,7 +82,7 @@ def main() -> None:
         if log.exists():
             print(log.read_text(encoding="utf-8-sig", errors="replace")[-6000:])
         sys.exit("\n".join(problems))
-    print(f"setup installed {len(basic)} model files, resumed {largest['path']}, and uninstalled")
+    print(f"setup installed {len(basic)} model files, resumed {largest['path']}, installed Thorium, and uninstalled")
 
 
 if __name__ == "__main__":

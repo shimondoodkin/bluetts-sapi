@@ -1,9 +1,18 @@
-# BlueTTS for Windows (SAPI 5)
+# BlueTTS SAPI for Windows
 
 The six-language BlueTTS voices in any Windows program that uses SAPI 5, 32-bit
 or 64-bit. In progress: the voices speak, the settings window works and they can run
 on the CPU or a graphics card; installers are built by GitHub Actions (see
 [the offline guide](docs/offline-install.md) and `installer/`).
+
+## Try it with Thorium Reader
+
+[Thorium Reader](https://thorium.edrlab.org/) is a free e-book reader by EDRLab
+that reads books aloud and highlights each word as it is spoken. It is a good way
+to hear these voices: tick **Thorium Reader** in the setup, or install it
+yourself. Then open a book, start reading aloud, and pick a voice named
+`BlueTTS …` for the book's language. Restart Thorium if it was open during the
+install.
 
 ## Parts
 
