@@ -233,7 +233,7 @@ that.
 
 ## Installers
 
-Built 2026-12-29 by GitHub Actions (`installer/`), on the `bluetts` branch of
+Built 2026-12-29 by GitHub Actions (`installer/`), on the `main` branch of
 `shimondoodkin/bluetts-sapi`: one setup that shows what the computer can use and
 downloads what is ticked, and a separate offline installer for the program, each set of models
 and each runtime. Current user only for now.

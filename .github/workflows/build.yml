@@ -2,7 +2,7 @@ name: BlueTTS build
 
 on:
   push:
-    branches: [bluetts]
+    branches: [main]
     tags: ['v2.*']
   workflow_dispatch:
 

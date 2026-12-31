@@ -12,7 +12,7 @@ your computer can use and downloads it.
 **To try it:** tick **Thorium Reader** in the setup. It is a free e-book reader by
 [EDRLab](https://thorium.edrlab.org/) that reads aloud and highlights each word.
 
-**Without internet:** see [the offline guide](https://github.com/shimondoodkin/bluetts-sapi/blob/bluetts/docs/offline-install.md).
+**Without internet:** see [the offline guide](https://github.com/shimondoodkin/bluetts-sapi/blob/main/docs/offline-install.md).
 
 | File | What it is |
 |---|---|
@@ -27,4 +27,4 @@ your computer can use and downloads it.
 Making the voices appear in programs needs an administrator once.
 
 The models and voices come from their authors and keep their own licences; see
-[the README](https://github.com/shimondoodkin/bluetts-sapi/blob/bluetts/README.md#the-models).
+[the README](https://github.com/shimondoodkin/bluetts-sapi/blob/main/README.md#the-models).
