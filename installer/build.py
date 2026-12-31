@@ -139,6 +139,8 @@ def main() -> None:
 
     manifest = json.loads((ROOT / "installer" / "models.json").read_text(encoding="utf-8"))
     bin_folder, models, runtimes = WORK / "bin", WORK / "models", WORK / "runtimes"
+    # A build machine keeps target/ between runs, and whatever is here is packed.
+    shutil.rmtree(bin_folder, ignore_errors=True)
     program(bin_folder)
     unpack(ORT_CUDA, {f"lib/{dll}": runtimes / "cuda" / dll for dll in CUDA_DLLS})
     openvino_runtime(runtimes / "openvino")
