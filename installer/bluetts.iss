@@ -8,25 +8,25 @@
 
 #if KIND == "setup"
   #define Title "BlueTTS Setup"
-  #define Output "BlueTTS-Setup"
+  #define Output "BlueTTS-SAPI-Setup"
 #elif KIND == "app"
   #define Title "BlueTTS"
-  #define Output "BlueTTS-App-Offline"
+  #define Output "BlueTTS-SAPI-App-Offline"
 #elif KIND == "basic"
   #define Title "BlueTTS voices and speech models"
-  #define Output "BlueTTS-Models"
+  #define Output "BlueTTS-SAPI-Models"
 #elif KIND == "full"
   #define Title "BlueTTS full-size model"
-  #define Output "BlueTTS-Models-FullSize"
+  #define Output "BlueTTS-SAPI-Models-FullSize"
 #elif KIND == "voice"
   #define Title "BlueTTS voice-making model"
-  #define Output "BlueTTS-Models-VoiceMaking"
+  #define Output "BlueTTS-SAPI-Models-VoiceMaking"
 #elif KIND == "cuda"
   #define Title "BlueTTS NVIDIA CUDA runtime"
-  #define Output "BlueTTS-Runtime-CUDA"
+  #define Output "BlueTTS-SAPI-Runtime-CUDA"
 #else
   #define Title "BlueTTS Intel OpenVINO runtime"
-  #define Output "BlueTTS-Runtime-OpenVINO"
+  #define Output "BlueTTS-SAPI-Runtime-OpenVINO"
 #endif
 
 #define IsProgram (KIND == "setup" || KIND == "app")
@@ -324,9 +324,9 @@ begin
   Sources.Clear;
   AddModels;
   if Wanted('openvino') then
-    AddFile(ExpandConstant('{tmp}\openvino.exe'), Release + 'BlueTTS-Runtime-OpenVINO.exe', '{#OPENVINO_SHA}', {#OPENVINO_SIZE});
+    AddFile(ExpandConstant('{tmp}\openvino.exe'), Release + 'BlueTTS-SAPI-Runtime-OpenVINO.exe', '{#OPENVINO_SHA}', {#OPENVINO_SIZE});
   if Wanted('cuda') then
-    AddFile(ExpandConstant('{tmp}\cuda.exe'), Release + 'BlueTTS-Runtime-CUDA.exe', '{#CUDA_SHA}', {#CUDA_SIZE});
+    AddFile(ExpandConstant('{tmp}\cuda.exe'), Release + 'BlueTTS-SAPI-Runtime-CUDA.exe', '{#CUDA_SHA}', {#CUDA_SIZE});
   if HaveCurl then Result := FetchAll
   else Result := DownloadAll;
 end;

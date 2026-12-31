@@ -49,7 +49,7 @@ def main() -> None:
 
     log = out.parent / "setup-test.log"
     done = subprocess.run([
-        str(out / "BlueTTS-Setup.exe"), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
+        str(out / "BlueTTS-SAPI-Setup.exe"), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
         "/COMPONENTS=app,basic", f"/LOG={log}",
     ], timeout=1500)
 

@@ -174,7 +174,7 @@ def main() -> None:
     for kind in ("app", "basic", "full", "voice", "cuda", "openvino"):
         compile_(kind)
     # The online setup checks the runtimes it downloads against these very builds.
-    for name, file in (("CUDA", "BlueTTS-Runtime-CUDA.exe"), ("OPENVINO", "BlueTTS-Runtime-OpenVINO.exe")):
+    for name, file in (("CUDA", "BlueTTS-SAPI-Runtime-CUDA.exe"), ("OPENVINO", "BlueTTS-SAPI-Runtime-OpenVINO.exe")):
         defines[f"{name}_SHA"] = sha256(OUT / file)
         defines[f"{name}_SIZE"] = (OUT / file).stat().st_size
     compile_("setup")

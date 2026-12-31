@@ -77,7 +77,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: BlueTTS-installers
+          name: BlueTTS-SAPI-installers
           path: target/installer/out/*.exe
           compression-level: 0
 

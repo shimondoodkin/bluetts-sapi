@@ -5,12 +5,12 @@
 
    | File | Needed |
    |---|---|
-   | `BlueTTS-App-Offline.exe` | always |
-   | `BlueTTS-Models.exe` | always |
-   | `BlueTTS-Models-VoiceMaking.exe` | to add your own voice |
-   | `BlueTTS-Models-FullSize.exe` | to run on a graphics card |
-   | `BlueTTS-Runtime-OpenVINO.exe` | Intel graphics (with the full-size model) |
-   | `BlueTTS-Runtime-CUDA.exe` | NVIDIA cards (with the full-size model) |
+   | `BlueTTS-SAPI-App-Offline.exe` | always |
+   | `BlueTTS-SAPI-Models.exe` | always |
+   | `BlueTTS-SAPI-Models-VoiceMaking.exe` | to add your own voice |
+   | `BlueTTS-SAPI-Models-FullSize.exe` | to run on a graphics card |
+   | `BlueTTS-SAPI-Runtime-OpenVINO.exe` | Intel graphics (with the full-size model) |
+   | `BlueTTS-SAPI-Runtime-CUDA.exe` | NVIDIA cards (with the full-size model) |
 
 2. Carry them over on a USB drive or a network share.
 3. Run the program's installer first, then the others you brought.
